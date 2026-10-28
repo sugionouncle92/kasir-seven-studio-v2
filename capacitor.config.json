@@ -1,0 +1,9 @@
+{
+  "appId": "com.sevenstudio.pos",
+  "appName": "SEVEN STUDIO POS",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https"
+  }
+}

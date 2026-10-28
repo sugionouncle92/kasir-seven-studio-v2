@@ -1,0 +1,8 @@
+{
+  "name": "Copy of Remix Remix Remix 06. Studio Foto POS",
+  "description": "A modern Point of Sale application for Photo Studios with thermal printing support and Firebase integration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
