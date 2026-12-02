@@ -7,6 +7,8 @@ interface SidebarProps {
 }
 
 const Sidebar: React.FC<SidebarProps> = ({ currentView, onChangeView, onCloseMobile }) => {
+  const [logoError, setLogoError] = React.useState(false);
+  const logoSrc = './logo.png';
   const menuItems = [
     { id: 'dashboard', label: 'Dasbor', icon: (
       <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -56,12 +58,17 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, onChangeView, onCloseMob
       <div>
         <div className="p-5 sm:p-6 flex items-center justify-between border-b border-gray-100 lg:border-b-0">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0 p-1 bg-slate-50 border border-slate-100/80 shadow-xs">
-              <img 
-                src="/logo.png" 
-                alt="Logo Kasir Studio Foto" 
-                className="w-full h-full max-w-full max-h-full object-contain select-none" 
-              />
+            <div className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0 p-1 bg-slate-50 border border-slate-100/80 shadow-xs overflow-hidden">
+              {!logoError ? (
+                <img 
+                  src={logoSrc} 
+                  alt="SEVEN STUDIO" 
+                  onError={() => setLogoError(true)}
+                  className="w-full h-full max-w-full max-h-full object-contain select-none" 
+                />
+              ) : (
+                <span className="text-xs font-extrabold text-blue-600 tracking-tight select-none">7S</span>
+              )}
             </div>
             <div>
               <span className="font-bold text-lg tracking-tight text-gray-900 block leading-tight">SEVEN STUDIO</span>

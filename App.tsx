@@ -426,10 +426,17 @@ export default function App() {
         <header className="bg-white border-b border-gray-200 h-16 flex items-center justify-between px-3 sm:px-6 sticky top-0 z-20 shadow-xs shrink-0">
             <div className="flex items-center gap-2 sm:gap-3">
                 <div className="flex items-center gap-2">
-                  <div className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 lg:hidden p-0.5 bg-slate-50 border border-slate-100">
+                  <div className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 lg:hidden p-0.5 bg-slate-50 border border-slate-100 overflow-hidden">
                     <img 
-                      src="/logo.png" 
-                      alt="Logo Kasir Studio Foto" 
+                      src="./logo.png" 
+                      alt="SEVEN STUDIO" 
+                      onError={(e) => {
+                        const target = e.currentTarget;
+                        target.style.display = 'none';
+                        if (target.parentElement) {
+                          target.parentElement.innerHTML = '<span class="text-[11px] font-extrabold text-blue-600 tracking-tight select-none">7S</span>';
+                        }
+                      }}
                       className="w-full h-full max-w-full max-h-full object-contain select-none" 
                     />
                   </div>

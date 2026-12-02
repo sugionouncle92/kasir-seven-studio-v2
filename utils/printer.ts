@@ -49,10 +49,9 @@ export const getReceiptContent = (sale: Sale, config: StoreConfig) => {
       ${sale.items.map(it => {
         const people = it.people || 1;
         const totalItemPrice = it.price * it.qty * people;
-        const unitLabel = it.type ? it.type.toLowerCase() : 'item';
         const qtyDisplay = people > 1
-          ? `${it.qty} ${escapeHtml(unitLabel)} (${people} org)`
-          : `${it.qty} ${escapeHtml(unitLabel)}`;
+          ? `${it.qty} item (${people} org)`
+          : `${it.qty} item`;
 
         return `
         <div class="receipt-item">
@@ -609,11 +608,10 @@ export const generateEscPosReceipt = (sale: Sale, config: StoreConfig, lineWidth
     addText(it.name + '\n');
     addBytes(0x1B, 0x45, 0x00); // Bold off
 
-    let qtyDisplay = `${it.qty}x`;
-    if (people > 1) {
-      qtyDisplay = `${it.qty}x${people}org`;
-    }
-    const left = `  ${qtyDisplay} ${formatRupiah(it.price)}`;
+    const qtyDisplay = people > 1
+      ? `${it.qty} item (${people} org)`
+      : `${it.qty} item`;
+    const left = `  ${qtyDisplay}`;
     const right = formatRupiah(totalItemPrice);
     addText(padRow(left, right, lineWidth) + '\n');
 
