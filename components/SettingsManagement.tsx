@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { StoreConfig, CategoryReceiptCode } from '../types';
+import { StoreConfig, CategoryReceiptCode, Sale } from '../types';
+import { getReceiptContent, getReceiptStyles } from '../utils/printer';
 
 interface SettingsManagementProps {
   config: StoreConfig;
@@ -21,6 +22,7 @@ const SettingsManagement: React.FC<SettingsManagementProps> = ({
   const [activeTab, setActiveTab] = useState<'general' | 'numbering'>('general');
   const [formData, setFormData] = useState<StoreConfig>(config);
   const [isSaved, setIsSaved] = useState(false);
+  const [previewPaperSize, setPreviewPaperSize] = useState<'58mm' | '80mm'>('80mm');
 
   // Form State for Category Code Management
   const [isCodeModalOpen, setIsCodeModalOpen] = useState(false);
@@ -362,97 +364,71 @@ const SettingsManagement: React.FC<SettingsManagementProps> = ({
                 {/* Live Preview Section */}
                 <div className="lg:col-span-5 lg:sticky lg:top-4 lg:self-start">
                    <div className="bg-gray-50 rounded-2xl p-4 sm:p-5 border border-gray-200 flex flex-col shadow-xs">
-                      <div className="flex items-center justify-between mb-3 shrink-0">
+                      <div className="flex items-center justify-between mb-3 shrink-0 gap-2">
                         <h3 className="text-xs font-bold text-gray-600 uppercase tracking-wider">Live Preview Struk</h3>
-                        <span className="text-[10px] font-semibold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-100">58mm / 80mm</span>
+                        <div className="inline-flex items-center bg-white border border-gray-200 rounded-full p-0.5 shadow-2xs">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewPaperSize('58mm')}
+                            className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full transition-colors ${
+                              previewPaperSize === '58mm' ? 'bg-blue-600 text-white' : 'text-gray-600 hover:text-gray-900'
+                            }`}
+                          >
+                            58mm
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPreviewPaperSize('80mm')}
+                            className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full transition-colors ${
+                              previewPaperSize === '80mm' ? 'bg-blue-600 text-white' : 'text-gray-600 hover:text-gray-900'
+                            }`}
+                          >
+                            80mm
+                          </button>
+                        </div>
                       </div>
                       
-                      {/* Scrollable Receipt Container */}
+                      {/* Scrollable Receipt Container (Single Source of Truth) */}
                       <div className="overflow-auto max-h-[60vh] sm:max-h-[65vh] lg:max-h-[calc(100vh-220px)] min-h-[320px] w-full p-2 sm:p-4 rounded-xl bg-gray-200/60 border border-gray-300/70 shadow-inner flex justify-center items-start scroll-smooth" tabIndex={0}>
-                          {/* Receipt Paper Element */}
-                          <div className="bg-white mx-auto shadow-2xl p-4 text-black relative my-2 shrink-0 border border-gray-200 rounded-sm" 
-                               style={{ 
-                                  width: '280px',
-                                  minWidth: '280px',
-                                  fontFamily: formData.receiptFont || "'Courier New', Courier, monospace", 
-                                  fontSize: `${fontSize}px`,
-                                  lineHeight: '1.4'
-                               }}>
-                              
-                              {/* Header */}
-                              <div className="text-center mb-3 pb-2 border-b border-dashed border-gray-800">
-                                  {formData.logoUrl && (
-                                      <div className="mb-2 flex justify-center">
-                                          <img src={formData.logoUrl} alt="Logo" style={{ width: `${formData.logoWidth || 80}px`, height: 'auto' }} />
-                                      </div>
-                                  )}
-                                  <div className="font-bold mb-1" style={{ fontSize: `${titleSize}px` }}>{formData.name || 'Nama Studio'}</div>
-                                  <div className="mb-1">{formData.address || 'Alamat Studio'}</div>
-                                  <div>{formData.phone || '08xx-xxxx-xxxx'}</div>
+                          {(() => {
+                            const previewConfig: StoreConfig = {
+                              ...formData,
+                              name: formData.name || 'Nama Studio',
+                              address: formData.address || 'Alamat Studio',
+                              phone: formData.phone || '08xx-xxxx-xxxx',
+                            };
+                            const previewSale: Sale = {
+                              id: 'PREVIEW-001',
+                              receiptNumber: '0J-000017',
+                              createdAt: new Date(),
+                              customerName: 'Nanda',
+                              customerPhone: '',
+                              items: [
+                                { id: 'prev-1', name: 'Foto Opname (BW)', price: 22000, category: 'Paket', qty: 1, people: 1, discount: 0, type: 'paket' },
+                                { id: 'prev-2', name: 'Cetak Foto 3 × 4', price: 1500, category: 'Cetak', qty: 4, people: 1, discount: 0, type: 'lembar' },
+                                { id: 'prev-3', name: 'File Digital Foto', price: 2000, category: 'Digital', qty: 1, people: 1, discount: 0, type: 'file' },
+                              ],
+                              subtotal: 30000,
+                              discountTotal: 0,
+                              total: 30000,
+                              paymentMethod: 'Cash',
+                              amountPaid: 30000,
+                              status: 'Lunas',
+                            };
+                            return (
+                              <div
+                                className="receipt-preview bg-white mx-auto shadow-sm border border-gray-200 rounded-xl text-gray-900 my-2 shrink-0"
+                                style={{
+                                  width: '100%',
+                                  maxWidth: previewPaperSize === '58mm' ? '260px' : '340px',
+                                  padding: previewPaperSize === '58mm' ? '12px' : '16px',
+                                }}
+                              >
+                                <style dangerouslySetInnerHTML={{ __html: getReceiptStyles(previewConfig).replace(/body/g, '.receipt-preview') }} />
+                                <div dangerouslySetInnerHTML={{ __html: getReceiptContent(previewSale, previewConfig) }} />
                               </div>
-
-                              {/* Meta */}
-                              <div className="mb-3">
-                                  <div>No: CF-000001</div>
-                                  <div>Tgl: {previewDate}</div>
-                                  <div>Cust: Pelanggan Contoh</div>
-                              </div>
-
-                              {/* Items */}
-                              <div className="mb-3">
-                                  <div className="flex justify-between font-bold border-b border-gray-300 mb-1 pb-1">
-                                      <span>Item</span>
-                                      <span>Total</span>
-                                  </div>
-                                  <div className="mb-1">
-                                      <div className="font-bold">Paket Foto Studio</div>
-                                      <div className="flex justify-between">
-                                          <span>1 x 50.000</span>
-                                          <span>50.000</span>
-                                      </div>
-                                  </div>
-                                  <div className="mb-1">
-                                      <div className="font-bold">Cetak 4R</div>
-                                      <div className="flex justify-between">
-                                          <span>2 x 5.000</span>
-                                          <span>10.000</span>
-                                      </div>
-                                  </div>
-                              </div>
-
-                              {/* Summary */}
-                              <div className="border-t border-dashed border-gray-800 pt-2 mb-3">
-                                   <div className="flex justify-between">
-                                      <span>Subtotal</span>
-                                      <span>60.000</span>
-                                  </div>
-                                   <div className="flex justify-between font-bold mt-1" style={{ fontSize: `${totalSize}px` }}>
-                                      <span>TOTAL</span>
-                                      <span>60.000</span>
-                                  </div>
-                              </div>
-
-                              <div className="border-t border-dotted border-gray-800 pt-2 mb-3">
-                                   <div className="flex justify-between">
-                                      <span>Bayar (Cash)</span>
-                                      <span>100.000</span>
-                                  </div>
-                                   <div className="flex justify-between">
-                                      <span>Kembali</span>
-                                      <span>40.000</span>
-                                  </div>
-                              </div>
-
-                              {/* Footer */}
-                              <div className="text-center border-t border-dashed border-gray-800 pt-2 pb-2" style={{ fontSize: `${smallSize}px` }}>
-                                  {(formData.footerMessage || 'Terima kasih atas kunjungan Anda. Simpan struk ini sebagai bukti pembayaran.').split('\n').map((line, i) => (
-                                      <div key={i}>{line}</div>
-                                  ))}
-                              </div>
-
-                              {/* Cut Line Visual */}
-                              <div className="absolute -bottom-1 left-0 right-0 h-4 bg-[radial-gradient(circle,transparent_50%,#fff_50%)] bg-[length:10px_10px] rotate-180"></div>
-                          </div>
+                            );
+                          })()}
                       </div>
 
                       <p className="text-center text-[11px] text-gray-500 mt-2.5 flex items-center justify-center gap-1 shrink-0">
