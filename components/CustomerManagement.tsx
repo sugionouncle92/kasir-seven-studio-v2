@@ -576,7 +576,7 @@ const CustomerManagement: React.FC<CustomerManagementProps> = ({ customers, sale
                     </button>
                  </div>
                  <div className="p-4 bg-gray-50 flex-1 overflow-y-auto flex justify-center items-start">
-                     <div className="receipt-preview bg-white shadow-xl p-4 border border-gray-100" style={{width: '100%', maxWidth: '280px'}}>
+                     <div className="receipt-preview bg-white shadow-sm p-4 border border-gray-200 rounded-xl text-gray-900" style={{width: '100%', maxWidth: '340px'}}>
                           <style dangerouslySetInnerHTML={{__html: getReceiptStyles(storeConfig).replace(/body/g, '.receipt-preview')}} />
                           <div dangerouslySetInnerHTML={{__html: getReceiptContent(viewReceiptSale, storeConfig)}} />
                      </div>

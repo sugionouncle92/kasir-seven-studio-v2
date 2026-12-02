@@ -295,7 +295,7 @@ const TransactionHistory: React.FC<TransactionHistoryProps> = ({ sales, customer
                     </button>
                  </div>
                  <div className="p-4 bg-gray-100/80 flex-1 overflow-y-auto overflow-x-auto flex justify-center items-start max-h-[65vh] sm:max-h-[70vh] scroll-smooth">
-                     <div className="receipt-preview bg-white shadow-xl border border-gray-200 p-3 my-2 shrink-0 rounded-xs text-black" style={{width: '280px', minWidth: '280px'}}>
+                     <div className="receipt-preview bg-white shadow-sm border border-gray-200 p-4 my-2 shrink-0 rounded-xl text-gray-900" style={{width: '100%', maxWidth: '340px'}}>
                           <style dangerouslySetInnerHTML={{__html: getReceiptStyles(storeConfig).replace(/body/g, '.receipt-preview')}} />
                           <div dangerouslySetInnerHTML={{__html: getReceiptContent(viewReceiptSale, storeConfig)}} />
                      </div>

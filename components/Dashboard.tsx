@@ -2722,7 +2722,7 @@ const Dashboard: React.FC<DashboardProps> = ({
 
                   {/* Receipt Thermal Preview */}
                   <div className="p-4 bg-gray-100 flex-1 overflow-y-auto overflow-x-auto max-h-[60vh] sm:max-h-[65vh] flex justify-center items-start scroll-smooth">
-                      <div id="receipt-thermal-preview" className="receipt-preview bg-white shadow-xl border border-gray-200 p-3 my-2 shrink-0 rounded-xs text-black" style={{width: '280px', minWidth: '280px'}}>
+                      <div id="receipt-thermal-preview" className="receipt-preview bg-white shadow-sm border border-gray-200 p-4 my-2 shrink-0 rounded-xl text-gray-900" style={{width: '100%', maxWidth: '340px'}}>
                            <style dangerouslySetInnerHTML={{__html: getReceiptStyles(storeConfig || STORE_INFO).replace(/body/g, '.receipt-preview')}} />
                            <div dangerouslySetInnerHTML={{__html: getReceiptContent(printReceiptSale, storeConfig || STORE_INFO)}} />
                       </div>

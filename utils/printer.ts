@@ -12,140 +12,164 @@ export const getReceiptContent = (sale: Sale, config: StoreConfig) => {
     day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
   });
 
-  const footerLines = (config.footerMessage || '').split('\n').map(line => `<div>${escapeHtml(line)}</div>`).join('');
+  const footerLines = (config.footerMessage || '').trim()
+    ? (config.footerMessage || '').split('\n').filter(Boolean).map(line => `<div>${escapeHtml(line)}</div>`).join('')
+    : '<div>Terima kasih atas kunjungan Anda.</div><div>Simpan struk ini sebagai bukti pembayaran.</div>';
   
-  const baseSize = config.receiptFontSize || 12;
-  // Default title size is base + 4 if not set, or at least base + 2
-  const titleSize = config.receiptTitleFontSize || (baseSize + 4);
-  const totalSize = baseSize + 2;
-  const smallSize = Math.max(8, baseSize - 2);
+  const baseSize = config.receiptFontSize || 13;
+  const titleSize = config.receiptTitleFontSize || (baseSize + 5);
+  const totalSize = baseSize + 6;
+  const smallSize = Math.max(10, baseSize - 2);
   const logoWidth = config.logoWidth || 80;
 
   const logoHtml = config.logoUrl 
-    ? `<div class="center" style="margin-bottom: 6px; text-align: center;"><img src="${config.logoUrl}" alt="Logo" style="width: ${logoWidth}px; max-width: 90%; height: auto; object-fit: contain; display: inline-block; margin: 0 auto;" /></div>` 
+    ? `<div class="center" style="margin-bottom: 8px; text-align: center;"><img src="${config.logoUrl}" alt="Logo" style="width: ${logoWidth}px; max-width: 90%; height: auto; object-fit: contain; display: inline-block; margin: 0 auto;" /></div>` 
     : '';
+
+  const paymentLabel = sale.paymentMethod === 'Cash' ? 'Tunai' : (sale.paymentMethod || 'Tunai');
+  const isLunas = (sale.status || '').trim().toLowerCase() === 'lunas';
+  const statusLabel = isLunas ? 'LUNAS' : 'BELUM LUNAS';
 
   return `
     <div class="header center">
       ${logoHtml}
-      <div class="bold" style="font-size: ${titleSize}px;">${escapeHtml(config.name)}</div>
-      <div>${escapeHtml(config.address)}</div>
-      <div>${escapeHtml(config.phone)}</div>
+      <div class="brand-title">SEVEN PHOTOGRAPHY</div>
+      <div class="studio-name" style="font-size: ${titleSize}px;">${escapeHtml(config.name)}</div>
+      <div class="studio-meta" style="font-size: ${smallSize}px;">${escapeHtml(config.address)}</div>
+      <div class="studio-meta" style="font-size: ${smallSize}px;">${escapeHtml(config.phone)}</div>
     </div>
 
-    <div>No: ${escapeHtml(sale.receiptNumber || (sale.id ? sale.id.slice(0,8) : '-'))}</div>
-    <div>Tgl: ${formattedDate}</div>
-    <div>Cust: ${escapeHtml(sale.customerName || 'Umum')}</div>
+    <div class="trx-info">
+      <div class="trx-row bold">No. Nota: ${escapeHtml(sale.receiptNumber || (sale.id ? sale.id.slice(0,8) : '-'))}</div>
+      <div class="trx-row">${formattedDate}</div>
+      <div class="trx-row">Pelanggan: ${escapeHtml(sale.customerName || 'Umum')}</div>
+    </div>
 
-    <table class="items">
+    <div class="items-list">
       ${sale.items.map(it => {
-        // Updated logic: Handle people count
         const people = it.people || 1;
         const totalItemPrice = it.price * it.qty * people;
-        
-        let qtyDisplay = `${it.qty} x`;
-        if (people > 1) {
-            qtyDisplay = `${it.qty} x ${people}org x`;
-        }
+        const unitLabel = it.type ? it.type.toLowerCase() : 'item';
+        const qtyDisplay = people > 1
+          ? `${it.qty} ${escapeHtml(unitLabel)} (${people} org)`
+          : `${it.qty} ${escapeHtml(unitLabel)}`;
 
         return `
-        <tr>
-          <td colspan="2" class="bold">${escapeHtml(it.name)}</td>
-        </tr>
-        <tr>
-          <td>${qtyDisplay} ${formatRupiah(it.price)}</td>
-          <td class="right">${formatRupiah(totalItemPrice)}</td>
-        </tr>
-        ${it.discount ? `
-        <tr>
-          <td>Disc</td>
-          <td class="right">-${formatRupiah(it.discount)}</td>
-        </tr>
-        ` : ''}
+        <div class="receipt-item">
+          <div class="item-name">${escapeHtml(it.name)}</div>
+          <div class="item-detail-row">
+            <span class="item-qty" style="font-size: ${smallSize}px;">${qtyDisplay}</span>
+            <span class="item-price">${formatRupiah(totalItemPrice)}</span>
+          </div>
+          ${it.discount ? `
+          <div class="item-discount-row" style="font-size: ${smallSize}px;">
+            <span>Diskon</span>
+            <span>-${formatRupiah(it.discount)}</span>
+          </div>
+          ` : ''}
+        </div>
       `}).join('')}
-    </table>
+    </div>
 
     <div class="summary">
-      <div class="summary-row">
+      ${sale.discountTotal > 0 ? `
+      <div class="summary-row muted" style="font-size: ${smallSize}px;">
         <span>Subtotal</span>
         <span>${formatRupiah(sale.subtotal)}</span>
       </div>
-      ${sale.discountTotal > 0 ? `
-      <div class="summary-row">
+      <div class="summary-row discount" style="font-size: ${smallSize}px;">
         <span>Total Diskon</span>
         <span>-${formatRupiah(sale.discountTotal)}</span>
       </div>
       ` : ''}
-      <div class="summary-row bold" style="font-size: ${totalSize}px; margin-top: 4px;">
-        <span>TOTAL</span>
-        <span>${formatRupiah(sale.total)}</span>
+      <div class="summary-row total-row">
+        <span class="bold">TOTAL</span>
+        <span class="bold" style="font-size: ${totalSize}px;">${formatRupiah(sale.total)}</span>
       </div>
     </div>
 
     <div class="payment-info">
       <div class="summary-row">
-        <span>Bayar (${sale.paymentMethod})</span>
-        <span>${formatRupiah(sale.amountPaid)}</span>
+        <span class="muted">Pembayaran</span>
+        <span>${escapeHtml(paymentLabel)}</span>
       </div>
-       <div class="summary-row">
-        <span>Status</span>
-        <span class="bold">${sale.status}</span>
+      <div class="summary-row" style="align-items: center; margin-top: 6px;">
+        <span class="bold">Status</span>
+        <span class="status-badge ${isLunas ? 'status-lunas' : 'status-unpaid'}">${statusLabel}</span>
       </div>
-       ${sale.amountPaid < sale.total ? `
-       <div class="summary-row">
-        <span>Sisa Tagihan</span>
-        <span>${formatRupiah(sale.total - sale.amountPaid)}</span>
+      ${sale.amountPaid < sale.total ? `
+      <div class="summary-row" style="margin-top: 6px; font-size: ${smallSize}px;">
+        <span class="muted">Sisa Tagihan</span>
+        <span class="bold">${formatRupiah(sale.total - sale.amountPaid)}</span>
       </div>
-       ` : ''}
-       ${sale.amountPaid > sale.total ? `
-       <div class="summary-row">
-        <span>Kembali</span>
+      ` : ''}
+      ${sale.amountPaid > sale.total ? `
+      <div class="summary-row" style="margin-top: 6px; font-size: ${smallSize}px;">
+        <span class="muted">Kembali</span>
         <span>${formatRupiah(sale.amountPaid - sale.total)}</span>
       </div>
-       ` : ''}
+      ` : ''}
     </div>
 
     ${sale.note && sale.note.trim() ? `
-    <div class="transaction-note" style="margin-top: 8px; border-top: 1px dashed #000; padding-top: 6px; text-align: left; font-size: ${smallSize}px; word-break: break-word; white-space: normal; line-height: 1.35;">
-      <div class="bold" style="font-size: ${smallSize}px; margin-bottom: 2px;">CATATAN:</div>
+    <div class="transaction-note" style="font-size: ${smallSize}px;">
+      <div class="bold" style="margin-bottom: 2px;">CATATAN:</div>
       <div>${escapeHtml(sale.note.trim())}</div>
     </div>
     ` : ''}
 
-    <div class="footer">
-      ${footerLines || 'Terima kasih atas kunjungan Anda.'}
+    <div class="footer" style="font-size: ${smallSize}px;">
+      ${footerLines}
     </div>
   `;
 };
 
 // CSS Styles for both Print and JPG
 export const getReceiptStyles = (config?: StoreConfig) => {
-  const font = config?.receiptFont || "'Courier New', Courier, monospace";
-  const baseSize = config?.receiptFontSize || 12;
-  const smallSize = Math.max(8, baseSize - 2);
+  const font = config?.receiptFont || "'Inter', 'Segoe UI', Arial, sans-serif";
+  const baseSize = config?.receiptFontSize || 13;
+  const smallSize = Math.max(10, baseSize - 2);
 
   return `
   body { 
     font-family: ${font}; 
     font-size: ${baseSize}px;
-    color: #000;
+    color: #111827;
     background: #fff;
-    padding: 10px;
-    width: 280px; 
+    padding: 16px;
+    width: 300px;
+    line-height: 1.45;
   }
   .container { width: 100%; }
   .center { text-align: center; }
   .right { text-align: right; }
-  .bold { font-weight: bold; }
-  .header { margin-bottom: 10px; border-bottom: 1px dashed #000; padding-bottom: 5px; }
-  .footer { margin-top: 10px; border-top: 1px dashed #000; padding-top: 5px; text-align: center; font-size: ${smallSize}px; }
-  .items { width: 100%; border-collapse: collapse; margin-top: 5px; }
-  .items td { padding: 2px 0; vertical-align: top; }
-  .item-note { font-size: ${smallSize}px; font-style: italic; color: #333; word-break: break-word; white-space: normal; line-height: 1.3; padding: 1px 0 2px 0; }
-  .transaction-note { margin-top: 8px; border-top: 1px dashed #000; padding-top: 6px; text-align: left; font-size: ${smallSize}px; word-break: break-word; white-space: normal; line-height: 1.35; }
-  .summary { margin-top: 8px; border-top: 1px dashed #000; padding-top: 5px; }
-  .summary-row { display: flex; justify-content: space-between; margin-bottom: 2px; }
-  .payment-info { margin-top: 8px; border-top: 1px dotted #000; padding-top: 5px; }
+  .bold { font-weight: 700; }
+  .muted { color: #6b7280; }
+  .header { margin-bottom: 12px; border-bottom: 1px solid #e5e7eb; padding-bottom: 12px; }
+  .brand-title { font-size: 11px; font-weight: 700; letter-spacing: 0.05em; color: #111827; text-transform: uppercase; margin-bottom: 2px; }
+  .studio-name { font-weight: 700; color: #111827; margin-bottom: 3px; line-height: 1.25; }
+  .studio-meta { color: #6b7280; line-height: 1.4; }
+  .trx-info { margin-bottom: 12px; border-bottom: 1px solid #e5e7eb; padding-bottom: 12px; }
+  .trx-row { margin-bottom: 4px; color: #111827; }
+  .trx-row:last-child { margin-bottom: 0; }
+  .items-list { margin-bottom: 10px; }
+  .receipt-item { margin-bottom: 12px; }
+  .receipt-item:last-child { margin-bottom: 4px; }
+  .item-name { font-weight: 700; color: #111827; margin-bottom: 3px; word-break: break-word; }
+  .item-detail-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .item-qty { color: #6b7280; }
+  .item-price { font-weight: 700; color: #111827; text-align: right; white-space: nowrap; }
+  .item-discount-row { display: flex; justify-content: space-between; color: #dc2626; margin-top: 2px; }
+  .summary { margin-top: 10px; border-top: 1px solid #e5e7eb; padding-top: 12px; }
+  .summary-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; gap: 8px; }
+  .summary-row.discount { color: #dc2626; }
+  .total-row { align-items: center; margin-top: 2px; margin-bottom: 0; }
+  .payment-info { margin-top: 12px; border-top: 1px solid #e5e7eb; padding-top: 12px; }
+  .status-badge { display: inline-block; padding: 2px 10px; border-radius: 9999px; font-size: 11px; font-weight: 700; letter-spacing: 0.03em; }
+  .status-lunas { background-color: #dcfce7; color: #15803d; }
+  .status-unpaid { background-color: #fef3c7; color: #b45309; }
+  .transaction-note { margin-top: 12px; border-top: 1px solid #e5e7eb; padding-top: 10px; text-align: left; word-break: break-word; white-space: normal; line-height: 1.4; color: #374151; }
+  .footer { margin-top: 14px; border-top: 1px solid #e5e7eb; padding-top: 12px; text-align: center; font-size: ${smallSize}px; color: #4b5563; line-height: 1.5; }
   img { max-width: 100%; height: auto; display: inline-block; }
 `;
 };
