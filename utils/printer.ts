@@ -22,7 +22,7 @@ export const getReceiptContent = (sale: Sale, config: StoreConfig) => {
   const logoWidth = config.logoWidth || 80;
 
   const logoHtml = config.logoUrl 
-    ? `<div class="center" style="margin-bottom: 5px;"><img src="${config.logoUrl}" alt="Logo" style="width: ${logoWidth}px; height: auto;" /></div>` 
+    ? `<div class="center" style="margin-bottom: 6px; text-align: center;"><img src="${config.logoUrl}" alt="Logo" style="width: ${logoWidth}px; max-width: 90%; height: auto; object-fit: contain; display: inline-block; margin: 0 auto;" /></div>` 
     : '';
 
   return `
@@ -226,12 +226,51 @@ export const printReceipt = (sale: Sale, config: StoreConfig) => {
   }
 };
 
+// Helper to format clean receipt filename following standard: nota-0J-000010.jpg
+export const getReceiptFilename = (sale: Sale): string => {
+  const rawId = sale.receiptNumber || (sale.id ? sale.id.slice(0, 10) : 'transaksi');
+  const cleanId = rawId.replace(/[^a-zA-Z0-9_-]/g, '_');
+  return `nota-${cleanId}.jpg`;
+};
+
+// Wait for all images inside container (e.g. logo) to finish loading before export
+export const waitForImagesToLoad = async (container: HTMLElement): Promise<void> => {
+  const images = Array.from(container.querySelectorAll('img'));
+  if (images.length === 0) return;
+
+  await Promise.all(
+    images.map((img) => {
+      if (img.complete && img.naturalHeight !== 0) return Promise.resolve();
+      return new Promise<void>((resolve) => {
+        let isDone = false;
+        const done = () => {
+          if (!isDone) {
+            isDone = true;
+            img.removeEventListener('load', done);
+            img.removeEventListener('error', done);
+            resolve();
+          }
+        };
+        img.addEventListener('load', done);
+        img.addEventListener('error', done);
+        setTimeout(done, 2000); // 2s maximum wait per image
+      });
+    })
+  );
+};
+
 export const exportReceiptJpgFile = async (
   sale: Sale, 
   config: StoreConfig, 
   elementId?: string
-): Promise<{ file: File; filename: string; dataUrl: string; objectUrl: string }> => {
+): Promise<{ file: File; filename: string; dataUrl: string; blob: Blob }> => {
+  const filename = getReceiptFilename(sale);
   let elementToCapture = elementId ? document.getElementById(elementId) : null;
+  if (!elementToCapture) {
+    elementToCapture = document.getElementById('receipt-thermal-preview') 
+      || document.getElementById('receipt-thermal-preview-history')
+      || (document.querySelector('.receipt-preview') as HTMLElement | null);
+  }
   let tempContainer: HTMLElement | null = null;
 
   if (!elementToCapture) {
@@ -246,21 +285,23 @@ export const exportReceiptJpgFile = async (
           background: #fff; 
           padding: 16px; 
           width: 300px; 
+          box-sizing: border-box;
         }
         ${getReceiptStyles(config).replace(/body/g, '.receipt-thermal-capture')}
       </style>
-      ${getReceiptContent(sale, config)}
+      <div class="receipt-inner">
+        ${getReceiptContent(sale, config)}
+      </div>
     `;
     Object.assign(tempContainer.style, {
       position: 'fixed',
-      left: '0',
+      left: '-9999px',
       top: '0',
       width: '300px',
-      padding: '16px',
       backgroundColor: '#ffffff',
       color: '#000000',
-      zIndex: '999999',
-      opacity: '0.99',
+      zIndex: '-1',
+      opacity: '1',
       pointerEvents: 'none'
     });
     document.body.appendChild(tempContainer);
@@ -268,13 +309,21 @@ export const exportReceiptJpgFile = async (
   }
 
   try {
+    // 1. Wait for all images inside receipt (like logo) to be fully loaded
+    await waitForImagesToLoad(elementToCapture);
+
+    // 2. Render with html2canvas with scale 3 for crisp high-quality receipt
     const canvas = await html2canvas(elementToCapture, {
-      scale: 2,
+      scale: 3,
       useCORS: true,
       allowTaint: true,
       backgroundColor: '#ffffff',
       logging: false,
     });
+
+    if (!canvas || canvas.width === 0 || canvas.height === 0) {
+      throw new Error('Canvas render kosong atau elemen nota tidak memiliki dimensi yang valid.');
+    }
 
     const dataUrl = canvas.toDataURL('image/jpeg', 0.95);
     
@@ -282,21 +331,13 @@ export const exportReceiptJpgFile = async (
     const response = await fetch(dataUrl);
     const blob = await response.blob();
 
-    const safeName = (sale.customerName || 'Pelanggan').replace(/[^a-zA-Z0-9]/g, '_');
-    const filename = `Struk-${safeName}-${sale.id ? sale.id.slice(0, 8) : Date.now()}.jpg`;
+    if (!blob || blob.size === 0) {
+      throw new Error('Gagal menghasilkan data gambar blob yang valid.');
+    }
     
     const file = new File([blob], filename, { type: 'image/jpeg' });
-    const objectUrl = URL.createObjectURL(blob);
 
-    // 1. Save / Download file to user storage
-    const link = document.createElement('a');
-    link.download = filename;
-    link.href = objectUrl;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-
-    return { file, filename, dataUrl, objectUrl };
+    return { file, filename, dataUrl, blob };
   } catch (error) {
     console.error("Error generating JPG receipt:", error);
     throw new Error(error instanceof Error ? error.message : "Gagal memproses gambar JPG.");
@@ -307,10 +348,398 @@ export const exportReceiptJpgFile = async (
   }
 };
 
-export const downloadReceiptAsJpg = async (sale: Sale, config: StoreConfig, elementId?: string) => {
-  try {
-    await exportReceiptJpgFile(sale, config, elementId);
-  } catch (err) {
-    alert("Gagal mengunduh JPG: " + (err instanceof Error ? err.message : String(err)));
+export const downloadReceiptAsJpg = async (
+  sale: Sale, 
+  config: StoreConfig, 
+  elementId?: string
+): Promise<{ success: boolean; filename: string; message: string }> => {
+  const { filename, dataUrl, blob } = await exportReceiptJpgFile(sale, config, elementId);
+
+  // Check if running on Android Native (Capacitor)
+  const cap = (window as any).Capacitor;
+  const isNative = cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform();
+
+  if (isNative && cap?.Plugins?.PrintBridge) {
+    try {
+      await cap.Plugins.PrintBridge.saveImageToGallery({
+        base64: dataUrl,
+        filename: filename
+      });
+      return {
+        success: true,
+        filename,
+        message: `Nota ${filename} berhasil disimpan ke galeri/penyimpanan perangkat.`
+      };
+    } catch (bridgeErr) {
+      console.warn("Native bridge saveImageToGallery failed, falling back to web download:", bridgeErr);
+    }
   }
+
+  // Web Browser environment (Desktop & Mobile Browser)
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement('a');
+    link.style.display = 'none';
+    link.download = filename;
+    link.href = objectUrl;
+    document.body.appendChild(link);
+    link.click();
+
+    setTimeout(() => {
+      if (document.body.contains(link)) {
+        document.body.removeChild(link);
+      }
+      URL.revokeObjectURL(objectUrl);
+    }, 1500);
+
+    return {
+      success: true,
+      filename,
+      message: `Berkas ${filename} berhasil dibuat dan unduhan dimulai.`
+    };
+  } catch (err) {
+    URL.revokeObjectURL(objectUrl);
+    throw new Error("Gagal memicu unduhan browser: " + (err instanceof Error ? err.message : String(err)));
+  }
+};
+
+export const launchPrintApp = async (
+  sale: Sale,
+  config: StoreConfig,
+  appId: string,
+  elementId?: string
+): Promise<{ success: boolean; message: string; needInstall?: boolean }> => {
+  const { file, filename, dataUrl } = await exportReceiptJpgFile(sale, config, elementId);
+
+  const cap = (window as any).Capacitor;
+  const isNative = cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform();
+
+  // 1. Android Native (Capacitor APK)
+  if (isNative && cap?.Plugins?.PrintBridge) {
+    if (appId === 'rawbt') {
+      const res = await cap.Plugins.PrintBridge.openWithPrintApp({
+        base64: dataUrl,
+        filename: filename,
+        targetPackage: 'ru.a402d.rawbtprinter'
+      });
+      if (res && res.installed === false) {
+        return {
+          success: false,
+          needInstall: true,
+          message: 'Aplikasi RawBT Print Service belum terpasang pada perangkat ini.'
+        };
+      }
+      return {
+        success: true,
+        message: 'Aplikasi RawBT berhasil dibuka untuk mencetak nota.'
+      };
+    } else if (appId === 'native_gallery') {
+      await cap.Plugins.PrintBridge.saveImageToGallery({
+        base64: dataUrl,
+        filename: filename
+      });
+      return {
+        success: true,
+        message: `Nota ${filename} berhasil disimpan ke galeri perangkat.`
+      };
+    } else {
+      // Default: Android System Chooser
+      await cap.Plugins.PrintBridge.openWithPrintApp({
+        base64: dataUrl,
+        filename: filename,
+        targetPackage: ''
+      });
+      return {
+        success: true,
+        message: 'Lembar pilihan aplikasi cetak sistem berhasil dibuka.'
+      };
+    }
+  }
+
+  // 2. Web Browser
+  const isAndroidWeb = /Android/i.test(navigator.userAgent);
+
+  if (appId === 'rawbt') {
+    if (!isAndroidWeb) {
+      return {
+        success: false,
+        message: 'Aplikasi RawBT Print Service adalah aplikasi khusus sistem operasi Android. Pada komputer desktop, silakan gunakan tombol "Cetak Nota" atau "Download JPG".'
+      };
+    }
+
+    // Android Web: launch via intent with Google Play fallback
+    const encodedData = encodeURIComponent(dataUrl);
+    const intentUrl = `intent:${encodedData}#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;S.browser_fallback_url=https%3A%2F%2Fplay.google.com%2Fstore%2Fapps%2Fdetails%3Fid%3Dru.a402d.rawbtprinter;end`;
+    
+    try {
+      window.location.href = intentUrl;
+      return {
+        success: true,
+        message: 'Memanggil aplikasi RawBT...'
+      };
+    } catch {
+      window.location.href = `rawbt:${dataUrl}`;
+      return {
+        success: true,
+        message: 'Membuka RawBT via protokol rawbt:...'
+      };
+    }
+  }
+
+  if (appId === 'system_print_chooser' || appId === 'share') {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({
+          files: [file],
+          title: filename,
+          text: `Struk transaksi ${filename}`
+        });
+        return {
+          success: true,
+          message: 'Nota berhasil dibagikan ke aplikasi pencetakan.'
+        };
+      } catch (err: any) {
+        if (err?.name === 'AbortError') {
+          return { success: false, message: 'Pemilihan aplikasi dibatalkan.' };
+        }
+        throw err;
+      }
+    }
+  }
+
+  if (appId === 'native_gallery') {
+    const res = await downloadReceiptAsJpg(sale, config, elementId);
+    return {
+      success: true,
+      message: res.message
+    };
+  }
+
+  // Desktop Web Fallback
+  return {
+    success: false,
+    message: 'Fitur pemanggilan aplikasi native ditujukan untuk perangkat Android. Pada browser desktop, gunakan tombol "Cetak Nota" untuk mencetak langsung ke printer atau "Download JPG".'
+  };
+};
+
+// ==========================================
+// BLUETOOTH THERMAL & RAWBT PRINTING ENGINE
+// ==========================================
+
+export const generateEscPosReceipt = (sale: Sale, config: StoreConfig, lineWidth = 32): Uint8Array => {
+  const encoder = new TextEncoder();
+  const chunks: number[] = [];
+
+  const addBytes = (...bytes: number[]) => {
+    chunks.push(...bytes);
+  };
+
+  const addText = (text: string) => {
+    const encoded = encoder.encode(text);
+    for (let i = 0; i < encoded.length; i++) {
+      chunks.push(encoded[i]);
+    }
+  };
+
+  const padRow = (left: string, right: string, width = lineWidth) => {
+    const space = width - left.length - right.length;
+    if (space < 1) {
+      return left.slice(0, Math.max(0, width - right.length - 1)) + ' ' + right;
+    }
+    return left + ' '.repeat(space) + right;
+  };
+
+  // Init printer
+  addBytes(0x1B, 0x40); // ESC @ (Reset)
+
+  // Align Center
+  addBytes(0x1B, 0x61, 0x01);
+  // Double size for store title
+  addBytes(0x1D, 0x21, 0x11);
+  addText((config.name || 'SEVEN STUDIO POS') + '\n');
+  addBytes(0x1D, 0x21, 0x00); // Normal size
+  
+  if (config.address) addText(config.address + '\n');
+  if (config.phone) addText(config.phone + '\n');
+  addText('-'.repeat(lineWidth) + '\n');
+
+  // Align Left
+  addBytes(0x1B, 0x61, 0x00);
+  const saleDate = sale.createdAt && typeof sale.createdAt.toDate === 'function' 
+    ? sale.createdAt.toDate() 
+    : (sale.createdAt || new Date());
+  const formattedDate = new Date(saleDate).toLocaleString('id-ID', {
+    day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
+  });
+  
+  addText(`No: ${sale.receiptNumber || (sale.id ? sale.id.slice(0, 8) : '-')}\n`);
+  addText(`Tgl: ${formattedDate}\n`);
+  addText(`Cust: ${sale.customerName || 'Umum'}\n`);
+  addText('-'.repeat(lineWidth) + '\n');
+
+  // Items
+  for (const it of sale.items) {
+    const people = it.people || 1;
+    const totalItemPrice = it.price * it.qty * people;
+    addBytes(0x1B, 0x45, 0x01); // Bold on
+    addText(it.name + '\n');
+    addBytes(0x1B, 0x45, 0x00); // Bold off
+
+    let qtyDisplay = `${it.qty}x`;
+    if (people > 1) {
+      qtyDisplay = `${it.qty}x${people}org`;
+    }
+    const left = `  ${qtyDisplay} ${formatRupiah(it.price)}`;
+    const right = formatRupiah(totalItemPrice);
+    addText(padRow(left, right, lineWidth) + '\n');
+
+    if (it.discount) {
+      addText(padRow('  Disc', `-${formatRupiah(it.discount)}`, lineWidth) + '\n');
+    }
+  }
+  addText('-'.repeat(lineWidth) + '\n');
+
+  // Summary
+  addText(padRow('Subtotal', formatRupiah(sale.subtotal), lineWidth) + '\n');
+  if (sale.discountTotal > 0) {
+    addText(padRow('Total Diskon', `-${formatRupiah(sale.discountTotal)}`, lineWidth) + '\n');
+  }
+  addBytes(0x1B, 0x45, 0x01); // Bold on
+  addText(padRow('TOTAL', formatRupiah(sale.total), lineWidth) + '\n');
+  addBytes(0x1B, 0x45, 0x00); // Bold off
+
+  addText('.'.repeat(lineWidth) + '\n');
+  addText(padRow(`Bayar (${sale.paymentMethod})`, formatRupiah(sale.amountPaid), lineWidth) + '\n');
+  addText(padRow('Status', sale.status, lineWidth) + '\n');
+
+  if (sale.amountPaid > sale.total) {
+    addText(padRow('Kembali', formatRupiah(sale.amountPaid - sale.total), lineWidth) + '\n');
+  } else if (sale.amountPaid < sale.total) {
+    addText(padRow('Sisa Tagihan', formatRupiah(sale.total - sale.amountPaid), lineWidth) + '\n');
+  }
+
+  if (sale.note && sale.note.trim()) {
+    addText('-'.repeat(lineWidth) + '\n');
+    addText(`Catatan:\n${sale.note.trim()}\n`);
+  }
+
+  // Footer
+  addBytes(0x1B, 0x61, 0x01); // Align center
+  addText('-'.repeat(lineWidth) + '\n');
+  const footerLines = (config.footerMessage || 'Terima kasih atas kunjungan Anda.').split('\n');
+  for (const line of footerLines) {
+    if (line.trim()) addText(line.trim() + '\n');
+  }
+
+  // Feed & paper cut
+  addText('\n\n\n\n');
+  addBytes(0x1D, 0x56, 0x42, 0x00); // Cut paper (if supported)
+
+  return new Uint8Array(chunks);
+};
+
+export const printViaRawBt = async (
+  sale: Sale, 
+  config: StoreConfig, 
+  elementId?: string
+): Promise<void> => {
+  // 1. Generate high-resolution thermal JPG
+  const { dataUrl } = await exportReceiptJpgFile(sale, config, elementId);
+  
+  // 2. Prepare intent URL for Android RawBT app
+  // RawBT supports direct scheme: rawbt:data:image/jpeg;base64,...
+  // and intent fallback to Google Play Store if not installed
+  const encodedData = encodeURIComponent(dataUrl);
+  const intentUrl = `intent:${encodedData}#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;S.browser_fallback_url=https%3A%2F%2Fplay.google.com%2Fstore%2Fapps%2Fdetails%3Fid%3Dru.a402d.rawbtprinter;end`;
+  
+  // Attempt intent trigger
+  try {
+    window.location.href = intentUrl;
+  } catch {
+    // Fallback directly to rawbt protocol
+    window.location.href = `rawbt:${dataUrl}`;
+  }
+};
+
+export const printViaWebBluetooth = async (sale: Sale, config: StoreConfig): Promise<boolean> => {
+  const nav = navigator as any;
+  if (!nav.bluetooth) {
+    throw new Error('Web Bluetooth tidak didukung pada browser ini. Disarankan menggunakan Google Chrome di Android atau PC.');
+  }
+
+  // Common Bluetooth Low Energy (BLE) thermal printer service UUIDs
+  const serviceUUIDs = [
+    '000018f0-0000-1000-8000-00805f9b34fb', // Standard POS BLE
+    'e7810a71-73ae-499d-8c15-faa9aef0c3f2', // POS-58/80
+    '49535343-fe7d-4ae5-8fa9-9fafd205e455', // Microchip ISSC Transparent
+    '0000e0ff-0000-1000-8000-00805f9b34fb',
+    '0000ff00-0000-1000-8000-00805f9b34fb',
+    '0000ffff-0000-1000-8000-00805f9b34fb',
+  ];
+
+  let device: any;
+  try {
+    device = await nav.bluetooth.requestDevice({
+      acceptAllDevices: true,
+      optionalServices: serviceUUIDs
+    });
+  } catch (err: any) {
+    if (err?.name === 'NotFoundError') {
+      return false; // User dismissed Bluetooth device picker
+    }
+    throw err;
+  }
+
+  if (!device || !device.gatt) {
+    throw new Error('GATT server tidak ditemukan pada perangkat Bluetooth ini.');
+  }
+
+  const server = await device.gatt.connect();
+
+  let writeChar: any = null;
+
+  // Search through known printer services
+  for (const sUuid of serviceUUIDs) {
+    try {
+      const service = await server.getPrimaryService(sUuid);
+      const characteristics = await service.getCharacteristics();
+      for (const char of characteristics) {
+        if (char.properties.write || char.properties.writeWithoutResponse) {
+          writeChar = char;
+          break;
+        }
+      }
+      if (writeChar) break;
+    } catch {
+      // Continue searching next service
+    }
+  }
+
+  if (!writeChar) {
+    throw new Error('Karakteristik penulisan (write characteristic) printer Bluetooth tidak ditemukan.');
+  }
+
+  const escPosData = generateEscPosReceipt(sale, config);
+
+  // Send chunks to prevent BLE buffer overflow
+  const chunkSize = 100;
+  for (let i = 0; i < escPosData.length; i += chunkSize) {
+    const chunk = escPosData.slice(i, i + chunkSize);
+    if (writeChar.properties.writeWithoutResponse) {
+      await writeChar.writeValueWithoutResponse(chunk);
+    } else {
+      await writeChar.writeValueWithResponse(chunk);
+    }
+    await new Promise(r => setTimeout(r, 20));
+  }
+
+  setTimeout(() => {
+    try {
+      device.gatt?.disconnect();
+    } catch {
+      // Disconnect ignore
+    }
+  }, 1000);
+
+  return true;
 };

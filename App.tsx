@@ -269,14 +269,14 @@ export default function App() {
     }
   };
   
-  const handleDownloadJpg = async (sale: Sale) => {
+  const handleDownloadJpg = async (sale: Sale, elementId = 'receipt-thermal-preview') => {
     try {
       const receiptNum = await issueReceiptNumberForSale(sale, categoryCodes);
       const updatedSale = { ...sale, receiptNumber: receiptNum };
-      downloadReceiptAsJpg(updatedSale, storeConfig);
+      return await downloadReceiptAsJpg(updatedSale, storeConfig, elementId);
     } catch (error) {
       console.error("Error generating atomic receipt number:", error);
-      downloadReceiptAsJpg(sale, storeConfig);
+      return await downloadReceiptAsJpg(sale, storeConfig, elementId);
     }
   };
 
@@ -426,10 +426,12 @@ export default function App() {
         <header className="bg-white border-b border-gray-200 h-16 flex items-center justify-between px-3 sm:px-6 sticky top-0 z-20 shadow-xs shrink-0">
             <div className="flex items-center gap-2 sm:gap-3">
                 <div className="flex items-center gap-2">
-                  <div className="bg-blue-600 text-white p-1.5 rounded-lg lg:hidden">
-                    <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 sm:h-5 sm:w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
-                    </svg>
+                  <div className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 lg:hidden p-0.5 bg-slate-50 border border-slate-100">
+                    <img 
+                      src="/logo.png" 
+                      alt="Logo Kasir Studio Foto" 
+                      className="w-full h-full max-w-full max-h-full object-contain select-none" 
+                    />
                   </div>
                   <span className="font-bold text-base sm:text-lg text-gray-900 tracking-tight">SEVEN STUDIO</span>
                 </div>

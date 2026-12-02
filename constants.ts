@@ -79,5 +79,7 @@ export const STORE_INFO: StoreConfig = {
   name: "Studio Foto Saya",
   address: "Jl. Contoh No. 1, Jakarta",
   phone: "0812-xxxx-xxxx",
-  footerMessage: "Terima kasih atas kunjungan Anda.\nSimpan struk ini sebagai bukti pembayaran."
+  footerMessage: "Terima kasih atas kunjungan Anda.\nSimpan struk ini sebagai bukti pembayaran.",
+  logoUrl: "/logo.png",
+  logoWidth: 80
 };

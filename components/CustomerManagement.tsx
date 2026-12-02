@@ -3,6 +3,7 @@ import React, { useState, useMemo } from 'react';
 import { Customer, Sale, StoreConfig } from '../types';
 import { formatRupiah } from '../utils/formatter';
 import { getReceiptContent, getReceiptStyles } from '../utils/printer';
+import BluetoothPrintModal from './BluetoothPrintModal';
 
 interface CustomerManagementProps {
   customers: Customer[];
@@ -20,6 +21,7 @@ const CustomerManagement: React.FC<CustomerManagementProps> = ({ customers, sale
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
   const [viewHistoryCustomer, setViewHistoryCustomer] = useState<Customer | null>(null);
   const [viewReceiptSale, setViewReceiptSale] = useState<Sale | null>(null);
+  const [isBluetoothModalOpen, setIsBluetoothModalOpen] = useState(false);
 
   // Form State
   const [newName, setNewName] = useState('');
@@ -579,24 +581,49 @@ const CustomerManagement: React.FC<CustomerManagementProps> = ({ customers, sale
                           <div dangerouslySetInnerHTML={{__html: getReceiptContent(viewReceiptSale, storeConfig)}} />
                      </div>
                  </div>
-                 <div className="bg-gray-50 px-5 py-4 border-t border-gray-100 flex flex-col sm:flex-row-reverse gap-2.5 shrink-0">
-                    <button 
-                        type="button" 
-                        onClick={() => onPrintSale(viewReceiptSale)} 
-                        className="w-full inline-flex justify-center items-center rounded-xl shadow-lg shadow-blue-200 px-6 py-3.5 bg-blue-600 text-sm font-bold text-white hover:bg-blue-700 transition-all active:scale-95 min-h-[44px]"
-                    >
-                        Cetak Nota
-                    </button>
-                    <button 
-                        type="button" 
-                        onClick={() => setViewReceiptSale(null)} 
-                        className="w-full inline-flex justify-center rounded-xl border border-gray-200 px-6 py-3.5 bg-white text-sm font-bold text-gray-500 hover:bg-gray-100 transition-all min-h-[44px]"
-                    >
-                        Tutup
-                    </button>
-                </div>
-            </div>
-        </div>
+                 <div className="bg-gray-50 px-5 py-4 border-t border-gray-100 flex flex-col gap-2 shrink-0">
+                     <div className="grid grid-cols-2 gap-2">
+                         <button 
+                             type="button" 
+                             onClick={() => onPrintSale(viewReceiptSale)} 
+                             className="flex-1 inline-flex justify-center items-center gap-1.5 rounded-xl shadow-xs px-4 py-2.5 bg-blue-600 text-xs font-bold text-white hover:bg-blue-700 transition-all active:scale-95 min-h-[42px] cursor-pointer"
+                         >
+                             <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+                             </svg>
+                             Cetak Nota
+                         </button>
+                         <button 
+                             type="button" 
+                             onClick={() => setIsBluetoothModalOpen(true)} 
+                             className="flex-1 inline-flex justify-center items-center gap-1.5 rounded-xl shadow-xs px-4 py-2.5 bg-indigo-600 text-xs font-bold text-white hover:bg-indigo-700 transition-all active:scale-95 min-h-[42px] cursor-pointer"
+                         >
+                             <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m0-16l6 5-6 4 6 4-6 5" />
+                             </svg>
+                             Cetak Bluetooth
+                         </button>
+                     </div>
+                     <button 
+                         type="button" 
+                         onClick={() => setViewReceiptSale(null)} 
+                         className="w-full inline-flex justify-center rounded-xl border border-gray-200 px-4 py-2 bg-white text-xs font-bold text-gray-500 hover:bg-gray-100 transition-all min-h-[38px] cursor-pointer"
+                     >
+                         Tutup
+                     </button>
+                 </div>
+             </div>
+         </div>
+       )}
+
+      {/* Modal Cetak Bluetooth & Panduan */}
+      {isBluetoothModalOpen && viewReceiptSale && (
+        <BluetoothPrintModal
+          sale={viewReceiptSale}
+          storeConfig={storeConfig}
+          isOpen={isBluetoothModalOpen}
+          onClose={() => setIsBluetoothModalOpen(false)}
+        />
       )}
     </div>
   );

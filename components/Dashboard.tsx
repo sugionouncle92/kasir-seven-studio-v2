@@ -2,11 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { Sale, Product, QuickItem, Customer, QuickTransactionTemplate, StoreConfig, CategoryReceiptCode } from '../types';
 import { formatRupiah } from '../utils/formatter';
 import { STORE_INFO } from '../constants';
-import { getReceiptContent, getReceiptStyles, printReceipt, downloadReceiptAsJpg, exportReceiptJpgFile } from '../utils/printer';
+import { getReceiptContent, getReceiptStyles, printReceipt, downloadReceiptAsJpg, exportReceiptJpgFile, launchPrintApp, getReceiptFilename } from '../utils/printer';
 import { getFallbackCategoryCode } from '../services/firebaseService';
 import TemplateDropdown from './TemplateDropdown';
 import CategoryDropdown from './CategoryDropdown';
 import CategoryManagementModal from './CategoryManagementModal';
+import BluetoothPrintModal from './BluetoothPrintModal';
 
 interface DashboardItemRowProps {
   item: QuickItem;
@@ -15,9 +16,16 @@ interface DashboardItemRowProps {
 }
 
 const DashboardItemRow: React.FC<DashboardItemRowProps> = ({ item, onUpdate, onRemove }) => {
+  const [isEditing, setIsEditing] = useState(false);
+  const [localName, setLocalName] = useState<string>(item.name ?? '');
   const [localQty, setLocalQty] = useState<string>(String(item.qty ?? 1));
   const [localPeople, setLocalPeople] = useState<string>(String(item.people ?? 1));
   const [localPrice, setLocalPrice] = useState<string>(String(item.price ?? 0));
+  const [localDiscount, setLocalDiscount] = useState<string>(String(item.discount ?? 0));
+
+  useEffect(() => {
+    setLocalName(item.name ?? '');
+  }, [item.name]);
 
   useEffect(() => {
     setLocalQty(String(item.qty ?? 1));
@@ -31,134 +39,205 @@ const DashboardItemRow: React.FC<DashboardItemRowProps> = ({ item, onUpdate, onR
     setLocalPrice(String(item.price ?? 0));
   }, [item.price]);
 
-  const handleQtyChange = (val: string) => {
-    setLocalQty(val);
-    const cleaned = val.replace(/\D/g, '');
-    const num = cleaned === '' ? 0 : Math.max(0, parseInt(cleaned, 10));
-    onUpdate(item.id, { qty: num });
+  useEffect(() => {
+    setLocalDiscount(String(item.discount ?? 0));
+  }, [item.discount]);
+
+  const handleSaveEdit = () => {
+    const qty = Math.max(1, parseInt(localQty.replace(/\D/g, ''), 10) || 1);
+    const people = Math.max(1, parseInt(localPeople.replace(/\D/g, ''), 10) || 1);
+    const price = Math.max(0, parseInt(localPrice.replace(/\D/g, ''), 10) || 0);
+    const discount = Math.max(0, parseInt(localDiscount.replace(/\D/g, ''), 10) || 0);
+    const name = localName.trim() || item.name;
+    onUpdate(item.id, { name, qty, people, price, discount });
+    setLocalName(name);
+    setLocalQty(String(qty));
+    setLocalPeople(String(people));
+    setLocalPrice(String(price));
+    setLocalDiscount(String(discount));
+    setIsEditing(false);
   };
 
-  const handlePeopleChange = (val: string) => {
-    setLocalPeople(val);
-    const cleaned = val.replace(/\D/g, '');
-    const num = cleaned === '' ? 0 : Math.max(0, parseInt(cleaned, 10));
-    onUpdate(item.id, { people: num });
-  };
-
-  const handlePriceChange = (val: string) => {
-    setLocalPrice(val);
-    const cleaned = val.replace(/\D/g, '');
-    const num = cleaned === '' ? 0 : Math.max(0, parseInt(cleaned, 10));
-    onUpdate(item.id, { price: num });
-  };
-
-  const handleBlur = (field: 'qty' | 'people' | 'price') => {
-    if (field === 'qty') {
-      const parsed = parseInt(localQty.replace(/\D/g, ''), 10);
-      const normalized = isNaN(parsed) || parsed < 1 ? 1 : parsed;
-      setLocalQty(String(normalized));
-      onUpdate(item.id, { qty: normalized });
-    } else if (field === 'people') {
-      const parsed = parseInt(localPeople.replace(/\D/g, ''), 10);
-      const normalized = isNaN(parsed) || parsed < 1 ? 1 : parsed;
-      setLocalPeople(String(normalized));
-      onUpdate(item.id, { people: normalized });
-    } else if (field === 'price') {
-      const parsed = parseInt(localPrice.replace(/\D/g, ''), 10);
-      const normalized = isNaN(parsed) || parsed < 0 ? 0 : parsed;
-      setLocalPrice(String(normalized));
-      onUpdate(item.id, { price: normalized });
-    }
+  const handleCancelEdit = () => {
+    setLocalName(item.name ?? '');
+    setLocalQty(String(item.qty ?? 1));
+    setLocalPeople(String(item.people ?? 1));
+    setLocalPrice(String(item.price ?? 0));
+    setLocalDiscount(String(item.discount ?? 0));
+    setIsEditing(false);
   };
 
   const qtyNum = Math.max(0, parseInt(localQty.replace(/\D/g, ''), 10) || 0);
   const peopleNum = Math.max(0, parseInt(localPeople.replace(/\D/g, ''), 10) || 0);
   const priceNum = Math.max(0, parseInt(localPrice.replace(/\D/g, ''), 10) || 0);
-  const discountNum = Math.max(0, item.discount || 0);
+  const discountNum = Math.max(0, parseInt(localDiscount.replace(/\D/g, ''), 10) || 0);
   const totalItem = Math.max(0, (qtyNum * peopleNum * priceNum) - discountNum);
 
-  return (
-    <tr className="hover:bg-blue-50/20 transition-colors">
-      {/* 1. Kategori / Layanan */}
-      <td className="px-3 py-2.5 font-medium text-gray-800 text-xs sm:text-sm">
-        <div className="flex flex-col">
-          <span className="font-bold text-gray-900">{item.name}</span>
+  if (isEditing) {
+    return (
+      <tr className="bg-blue-50/60 transition-colors">
+        <td className="px-3 py-2.5 min-w-[180px] align-top">
+          <input
+            type="text"
+            value={localName}
+            onChange={(e) => setLocalName(e.target.value)}
+            className="w-full min-w-[150px] border border-blue-300 bg-white rounded-lg px-2.5 py-1.5 text-xs font-bold text-gray-800 focus:ring-2 focus:ring-blue-500 outline-none min-h-[36px]"
+            placeholder="Nama produk / layanan"
+          />
           {item.category && item.category !== item.name && (
-            <span className="text-[10px] text-gray-400 font-medium">{item.category}</span>
+            <span className="text-[10px] text-gray-500 font-medium block mt-1">{item.category}</span>
+          )}
+        </td>
+        <td className="px-2 py-2.5 min-w-[115px] text-right align-top">
+          <input
+            type="number"
+            min="0"
+            value={localPrice}
+            onChange={(e) => setLocalPrice(e.target.value)}
+            className="w-full min-w-[95px] border border-blue-300 bg-white rounded-lg px-2 py-1.5 text-right font-bold text-xs text-gray-800 focus:ring-2 focus:ring-blue-500 outline-none min-h-[36px]"
+            title="Harga (Rp)"
+          />
+        </td>
+        <td className="px-2 py-2.5 min-w-[74px] text-center align-top">
+          <input
+            type="number"
+            min="1"
+            value={localQty}
+            onChange={(e) => setLocalQty(e.target.value)}
+            className="w-full min-w-[56px] border border-blue-300 bg-white rounded-lg px-1.5 py-1.5 text-center font-bold text-xs text-gray-800 focus:ring-2 focus:ring-blue-500 outline-none min-h-[36px]"
+            title="Jumlah (Set)"
+          />
+        </td>
+        <td className="px-2 py-2.5 min-w-[74px] text-center align-top">
+          <input
+            type="number"
+            min="1"
+            value={localPeople}
+            onChange={(e) => setLocalPeople(e.target.value)}
+            className="w-full min-w-[56px] border border-blue-300 bg-white rounded-lg px-1.5 py-1.5 text-center font-bold text-xs text-gray-800 focus:ring-2 focus:ring-blue-500 outline-none min-h-[36px]"
+            title="Orang (Jumlah)"
+          />
+        </td>
+        <td className="px-2 py-2.5 min-w-[105px] text-right align-top">
+          <input
+            type="number"
+            min="0"
+            value={localDiscount}
+            onChange={(e) => setLocalDiscount(e.target.value)}
+            className="w-full min-w-[85px] border border-blue-300 bg-white rounded-lg px-2 py-1.5 text-right font-bold text-xs text-gray-800 focus:ring-2 focus:ring-blue-500 outline-none min-h-[36px]"
+            title="Diskon (Rp)"
+          />
+        </td>
+        <td className="px-3 py-2.5 min-w-[110px] text-right font-bold text-blue-700 text-xs whitespace-nowrap align-middle">
+          {formatRupiah(totalItem)}
+        </td>
+        <td className="px-2.5 py-2.5 min-w-[140px] text-center whitespace-nowrap align-middle">
+          <div className="inline-flex items-center justify-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleSaveEdit}
+              className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors min-h-[34px]"
+              title="Simpan perubahan"
+            >
+              Simpan
+            </button>
+            <button
+              type="button"
+              onClick={handleCancelEdit}
+              className="bg-white hover:bg-gray-100 text-gray-700 border border-gray-300 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors min-h-[34px]"
+              title="Batal edit"
+            >
+              Batal
+            </button>
+          </div>
+        </td>
+      </tr>
+    );
+  }
+
+  return (
+    <tr className="hover:bg-blue-50/30 transition-colors">
+      {/* 1. Produk / Layanan */}
+      <td className="px-3 py-3 min-w-[180px] font-medium text-gray-800 text-xs align-middle">
+        <div className="flex flex-col gap-0.5">
+          <span className="font-bold text-gray-900 leading-snug">{item.name}</span>
+          {item.category && item.category !== item.name && (
+            <span className="text-[10px] text-gray-400 font-medium leading-tight">{item.category}</span>
           )}
         </div>
       </td>
 
-      {/* 2. Jml */}
-      <td className="px-2 py-2.5 text-center">
-        <input 
-          type="number"
-          min="0"
-          value={localQty}
-          onChange={(e) => handleQtyChange(e.target.value)}
-          onBlur={() => handleBlur('qty')}
-          className="w-16 border border-gray-300 rounded-lg px-1.5 py-1 text-center font-bold text-xs text-gray-800 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none min-h-[36px]"
-          title="Jumlah Set"
-        />
+      {/* 2. Harga */}
+      <td className="px-2.5 py-3 min-w-[110px] text-right font-semibold text-gray-700 text-xs whitespace-nowrap align-middle tabular-nums">
+        {formatRupiah(priceNum)}
       </td>
 
-      {/* 3. Org */}
-      <td className="px-2 py-2.5 text-center">
-        <input 
-          type="number"
-          min="0"
-          value={localPeople}
-          onChange={(e) => handlePeopleChange(e.target.value)}
-          onBlur={() => handleBlur('people')}
-          className="w-16 border border-gray-300 rounded-lg px-1.5 py-1 text-center font-bold text-xs text-gray-800 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none min-h-[36px]"
-          title="Jumlah Orang"
-        />
+      {/* 3. Jumlah Set */}
+      <td className="px-2 py-3 min-w-[68px] text-center font-semibold text-gray-700 text-xs whitespace-nowrap align-middle tabular-nums">
+        {qtyNum} set
       </td>
 
-      {/* 4. Harga */}
-      <td className="px-3 py-2.5 text-right">
-        <div className="flex items-center justify-end gap-1">
-          <span className="text-[10px] text-gray-400 font-bold">Rp</span>
-          <input 
-            type="number"
-            min="0"
-            value={localPrice}
-            onChange={(e) => handlePriceChange(e.target.value)}
-            onBlur={() => handleBlur('price')}
-            placeholder="0"
-            className="w-24 sm:w-28 border border-gray-300 rounded-lg px-2 py-1 text-right font-bold text-xs text-gray-800 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none min-h-[36px]"
-            title="Harga Satuan"
-          />
-        </div>
+      {/* 4. Orang */}
+      <td className="px-2 py-3 min-w-[68px] text-center font-semibold text-gray-700 text-xs whitespace-nowrap align-middle tabular-nums">
+        {peopleNum} org
       </td>
 
-      {/* 5. Total */}
-      <td className="px-3 py-2.5 text-right font-bold text-gray-900 text-xs sm:text-sm">
+      {/* 5. Diskon */}
+      <td className="px-2.5 py-3 min-w-[95px] text-right text-xs whitespace-nowrap align-middle tabular-nums">
+        {discountNum > 0 ? (
+          <span className="text-red-600 font-semibold">-{formatRupiah(discountNum)}</span>
+        ) : (
+          <span className="text-gray-400">-</span>
+        )}
+      </td>
+
+      {/* 6. Subtotal */}
+      <td className="px-3 py-3 min-w-[110px] text-right font-bold text-gray-900 text-xs sm:text-sm whitespace-nowrap align-middle tabular-nums">
         {formatRupiah(totalItem)}
       </td>
 
-      {/* 6. Aksi */}
-      <td className="px-2 py-2.5 text-center">
-        <button 
-          type="button"
-          onClick={() => onRemove(item.id)}
-          className="text-red-500 hover:text-red-700 bg-red-50 hover:bg-red-100 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors min-h-[34px] inline-flex items-center justify-center gap-1 shadow-2xs"
-          title="Hapus Item"
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-          </svg>
-          <span className="hidden md:inline">Hapus</span>
-        </button>
+      {/* 7. Aksi: Edit & Hapus */}
+      <td className="px-2.5 py-3 min-w-[140px] text-center whitespace-nowrap align-middle">
+        <div className="inline-flex items-center justify-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setIsEditing(true)}
+            className="text-blue-600 hover:text-blue-800 bg-blue-50 hover:bg-blue-100 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors min-h-[34px] inline-flex items-center gap-1"
+            title="Edit Item"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+            </svg>
+            <span>Edit</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onRemove(item.id)}
+            className="text-red-500 hover:text-red-700 bg-red-50 hover:bg-red-100 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors min-h-[34px] inline-flex items-center gap-1"
+            title="Hapus Item"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+            </svg>
+            <span>Hapus</span>
+          </button>
+        </div>
       </td>
     </tr>
   );
 };
 
 const DashboardItemMobileCard: React.FC<DashboardItemRowProps> = ({ item, onUpdate, onRemove }) => {
+  const [isEditing, setIsEditing] = useState(false);
+  const [localName, setLocalName] = useState<string>(item.name ?? '');
   const [localQty, setLocalQty] = useState<string>(String(item.qty ?? 1));
   const [localPeople, setLocalPeople] = useState<string>(String(item.people ?? 1));
   const [localPrice, setLocalPrice] = useState<string>(String(item.price ?? 0));
+  const [localDiscount, setLocalDiscount] = useState<string>(String(item.discount ?? 0));
+
+  useEffect(() => {
+    setLocalName(item.name ?? '');
+  }, [item.name]);
 
   useEffect(() => {
     setLocalQty(String(item.qty ?? 1));
@@ -172,116 +251,177 @@ const DashboardItemMobileCard: React.FC<DashboardItemRowProps> = ({ item, onUpda
     setLocalPrice(String(item.price ?? 0));
   }, [item.price]);
 
-  const handleQtyChange = (val: string) => {
-    setLocalQty(val);
-    const cleaned = val.replace(/\D/g, '');
-    const num = cleaned === '' ? 0 : Math.max(0, parseInt(cleaned, 10));
-    onUpdate(item.id, { qty: num });
+  useEffect(() => {
+    setLocalDiscount(String(item.discount ?? 0));
+  }, [item.discount]);
+
+  const handleSaveEdit = () => {
+    const qty = Math.max(1, parseInt(localQty.replace(/\D/g, ''), 10) || 1);
+    const people = Math.max(1, parseInt(localPeople.replace(/\D/g, ''), 10) || 1);
+    const price = Math.max(0, parseInt(localPrice.replace(/\D/g, ''), 10) || 0);
+    const discount = Math.max(0, parseInt(localDiscount.replace(/\D/g, ''), 10) || 0);
+    const name = localName.trim() || item.name;
+    onUpdate(item.id, { name, qty, people, price, discount });
+    setLocalName(name);
+    setLocalQty(String(qty));
+    setLocalPeople(String(people));
+    setLocalPrice(String(price));
+    setLocalDiscount(String(discount));
+    setIsEditing(false);
   };
 
-  const handlePeopleChange = (val: string) => {
-    setLocalPeople(val);
-    const cleaned = val.replace(/\D/g, '');
-    const num = cleaned === '' ? 0 : Math.max(0, parseInt(cleaned, 10));
-    onUpdate(item.id, { people: num });
-  };
-
-  const handlePriceChange = (val: string) => {
-    setLocalPrice(val);
-    const cleaned = val.replace(/\D/g, '');
-    const num = cleaned === '' ? 0 : Math.max(0, parseInt(cleaned, 10));
-    onUpdate(item.id, { price: num });
-  };
-
-  const handleBlur = (field: 'qty' | 'people' | 'price') => {
-    if (field === 'qty') {
-      const parsed = parseInt(localQty.replace(/\D/g, ''), 10);
-      const normalized = isNaN(parsed) || parsed < 1 ? 1 : parsed;
-      setLocalQty(String(normalized));
-      onUpdate(item.id, { qty: normalized });
-    } else if (field === 'people') {
-      const parsed = parseInt(localPeople.replace(/\D/g, ''), 10);
-      const normalized = isNaN(parsed) || parsed < 1 ? 1 : parsed;
-      setLocalPeople(String(normalized));
-      onUpdate(item.id, { people: normalized });
-    } else if (field === 'price') {
-      const parsed = parseInt(localPrice.replace(/\D/g, ''), 10);
-      const normalized = isNaN(parsed) || parsed < 0 ? 0 : parsed;
-      setLocalPrice(String(normalized));
-      onUpdate(item.id, { price: normalized });
-    }
+  const handleCancelEdit = () => {
+    setLocalName(item.name ?? '');
+    setLocalQty(String(item.qty ?? 1));
+    setLocalPeople(String(item.people ?? 1));
+    setLocalPrice(String(item.price ?? 0));
+    setLocalDiscount(String(item.discount ?? 0));
+    setIsEditing(false);
   };
 
   const qtyNum = Math.max(0, parseInt(localQty.replace(/\D/g, ''), 10) || 0);
   const peopleNum = Math.max(0, parseInt(localPeople.replace(/\D/g, ''), 10) || 0);
   const priceNum = Math.max(0, parseInt(localPrice.replace(/\D/g, ''), 10) || 0);
-  const discountNum = Math.max(0, item.discount || 0);
+  const discountNum = Math.max(0, parseInt(localDiscount.replace(/\D/g, ''), 10) || 0);
   const totalItem = Math.max(0, (qtyNum * peopleNum * priceNum) - discountNum);
 
+  if (isEditing) {
+    return (
+      <div className="bg-blue-50/60 p-3 rounded-xl border border-blue-200 space-y-2.5">
+        <div>
+          <label className="block text-[10px] font-bold text-gray-600 mb-1 uppercase">Nama Produk / Layanan</label>
+          <input
+            type="text"
+            value={localName}
+            onChange={(e) => setLocalName(e.target.value)}
+            className="w-full border border-blue-300 bg-white rounded-lg px-2.5 py-2 text-xs font-bold text-gray-800 min-h-[38px] outline-none focus:ring-2 focus:ring-blue-500"
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="block text-[10px] font-bold text-gray-600 mb-1 uppercase">Harga (Rp)</label>
+            <input
+              type="number"
+              min="0"
+              value={localPrice}
+              onChange={(e) => setLocalPrice(e.target.value)}
+              className="w-full border border-blue-300 bg-white rounded-lg px-2 py-1.5 text-right font-bold text-xs text-gray-800 min-h-[38px] outline-none focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] font-bold text-gray-600 mb-1 uppercase">Diskon (Rp)</label>
+            <input
+              type="number"
+              min="0"
+              value={localDiscount}
+              onChange={(e) => setLocalDiscount(e.target.value)}
+              className="w-full border border-blue-300 bg-white rounded-lg px-2 py-1.5 text-right font-bold text-xs text-gray-800 min-h-[38px] outline-none focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] font-bold text-gray-600 mb-1 uppercase">Jumlah (Set)</label>
+            <input
+              type="number"
+              min="1"
+              value={localQty}
+              onChange={(e) => setLocalQty(e.target.value)}
+              className="w-full border border-blue-300 bg-white rounded-lg px-2 py-1.5 text-center font-bold text-xs text-gray-800 min-h-[38px] outline-none focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] font-bold text-gray-600 mb-1 uppercase">Orang (Jumlah)</label>
+            <input
+              type="number"
+              min="1"
+              value={localPeople}
+              onChange={(e) => setLocalPeople(e.target.value)}
+              className="w-full border border-blue-300 bg-white rounded-lg px-2 py-1.5 text-center font-bold text-xs text-gray-800 min-h-[38px] outline-none focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
+        </div>
+        <div className="flex items-center justify-between pt-2 border-t border-blue-200 gap-2">
+          <span className="text-xs font-bold text-blue-800">Subtotal: {formatRupiah(totalItem)}</span>
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              onClick={handleCancelEdit}
+              className="px-3 py-1.5 bg-white border border-gray-300 text-gray-600 rounded-lg text-xs font-bold min-h-[36px]"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveEdit}
+              className="px-3.5 py-1.5 bg-blue-600 text-white rounded-lg text-xs font-bold min-h-[36px]"
+            >
+              Simpan
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="bg-gray-50/80 p-3 rounded-xl border border-gray-200 space-y-2.5">
-      {/* Header: Kategori / Layanan + Hapus Button */}
+    <div className="bg-white p-3 rounded-xl border border-gray-200 shadow-2xs space-y-2">
+      {/* Header: Produk / Layanan + Edit & Hapus */}
       <div className="flex items-start justify-between gap-2">
-        <div className="flex-1 min-w-0 pr-2">
-          <span className="text-[10px] text-gray-500 font-bold uppercase tracking-wider block">Kategori / Layanan</span>
-          <span className="font-bold text-sm text-gray-900 break-words">{item.name}</span>
+        <div className="flex-1 min-w-0 pr-1">
+          <span className="font-bold text-sm text-gray-900 break-words block">{item.name}</span>
           {item.category && item.category !== item.name && (
-            <span className="text-[10px] text-gray-400 font-medium block">{item.category}</span>
+            <span className="text-[11px] text-gray-400 font-medium block">{item.category}</span>
           )}
         </div>
-        <button
-          type="button"
-          onClick={() => onRemove(item.id)}
-          className="text-red-600 bg-red-50 hover:bg-red-100 p-2 rounded-lg text-xs font-bold transition-colors min-w-[36px] min-h-[36px] flex items-center justify-center shrink-0"
-          title="Hapus Item"
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-          </svg>
-        </button>
-      </div>
-
-      {/* Grid 3 inputs: Jml, Org, Harga */}
-      <div className="grid grid-cols-3 gap-2">
-        <div>
-          <label className="block text-[10px] font-bold text-gray-500 mb-1 uppercase">Jml</label>
-          <input
-            type="number"
-            min="0"
-            value={localQty}
-            onChange={(e) => handleQtyChange(e.target.value)}
-            onBlur={() => handleBlur('qty')}
-            className="w-full border border-gray-300 bg-white rounded-lg px-2 py-1.5 text-center font-bold text-xs text-gray-800 min-h-[40px] outline-none focus:ring-1 focus:ring-blue-500"
-          />
-        </div>
-        <div>
-          <label className="block text-[10px] font-bold text-gray-500 mb-1 uppercase">Org</label>
-          <input
-            type="number"
-            min="0"
-            value={localPeople}
-            onChange={(e) => handlePeopleChange(e.target.value)}
-            onBlur={() => handleBlur('people')}
-            className="w-full border border-gray-300 bg-white rounded-lg px-2 py-1.5 text-center font-bold text-xs text-gray-800 min-h-[40px] outline-none focus:ring-1 focus:ring-blue-500"
-          />
-        </div>
-        <div>
-          <label className="block text-[10px] font-bold text-gray-500 mb-1 uppercase">Harga (Rp)</label>
-          <input
-            type="number"
-            min="0"
-            value={localPrice}
-            onChange={(e) => handlePriceChange(e.target.value)}
-            onBlur={() => handleBlur('price')}
-            placeholder="0"
-            className="w-full border border-gray-300 bg-white rounded-lg px-2 py-1.5 text-right font-bold text-xs text-gray-800 min-h-[40px] outline-none focus:ring-1 focus:ring-blue-500"
-          />
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsEditing(true)}
+            className="text-blue-600 bg-blue-50 hover:bg-blue-100 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors min-h-[34px] flex items-center gap-1"
+            title="Edit Item"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+            </svg>
+            <span>Edit</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onRemove(item.id)}
+            className="text-red-600 bg-red-50 hover:bg-red-100 p-2 rounded-lg text-xs font-bold transition-colors min-w-[34px] min-h-[34px] flex items-center justify-center"
+            title="Hapus Item"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+            </svg>
+          </button>
         </div>
       </div>
 
-      {/* Footer: Total */}
-      <div className="flex justify-between items-center pt-2 border-t border-gray-200">
-        <span className="text-[10px] font-bold text-gray-500 uppercase">Total:</span>
+      {/* Readable Details Grid */}
+      <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs bg-gray-50 p-2.5 rounded-lg border border-gray-100">
+        <div className="flex justify-between">
+          <span className="text-gray-500">Harga:</span>
+          <span className="font-semibold text-gray-800">{formatRupiah(priceNum)}</span>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-gray-500">Jumlah Set:</span>
+          <span className="font-semibold text-gray-800">{qtyNum} set</span>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-gray-500">Orang:</span>
+          <span className="font-semibold text-gray-800">{peopleNum} org</span>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-gray-500">Diskon:</span>
+          <span className={`font-semibold ${discountNum > 0 ? 'text-red-600' : 'text-gray-400'}`}>
+            {discountNum > 0 ? `-${formatRupiah(discountNum)}` : '-'}
+          </span>
+        </div>
+      </div>
+
+      {/* Footer: Subtotal */}
+      <div className="flex justify-between items-center pt-1">
+        <span className="text-[11px] font-bold text-gray-500 uppercase">Subtotal</span>
         <span className="text-sm font-bold text-blue-700">{formatRupiah(totalItem)}</span>
       </div>
     </div>
@@ -290,30 +430,23 @@ const DashboardItemMobileCard: React.FC<DashboardItemRowProps> = ({ item, onUpda
 
 const APP_OPTIONS = [
   {
-    id: 'system',
-    name: 'Penampil Foto System (Default OS)',
-    description: 'Aplikasi bawaan sistem operasi (Windows Photo Viewer / macOS Preview / Gallery OS)',
+    id: 'rawbt',
+    name: 'RawBT Print Service (Bluetooth Thermal)',
+    description: 'Aplikasi resmi Android untuk cetak struk POS thermal 58mm / 80mm via Bluetooth (ru.a402d.rawbtprinter).',
+    packageName: 'ru.a402d.rawbtprinter',
   },
   {
-    id: 'gallery',
-    name: 'Galeri & Foto System',
-    description: 'Buka langsung menggunakan aplikasi Galeri / Foto',
+    id: 'system_print_chooser',
+    name: 'Pilih Aplikasi Cetak Lain / Lembar Sistem (Android Chooser)',
+    description: 'Buka lembar sistem untuk memilih aplikasi printer thermal lain yang terpasang pada perangkat Anda.',
+    packageName: '',
   },
   {
-    id: 'adobe',
-    name: 'Adobe Acrobat / Image Reader',
-    description: 'Aplikasi penampil gambar & dokumen digital',
+    id: 'native_gallery',
+    name: 'Simpan ke Galeri / Album Perangkat',
+    description: 'Simpan file gambar nota ke album foto perangkat untuk dibuka atau dibagikan manual.',
+    packageName: 'gallery',
   },
-  {
-    id: 'browser',
-    name: 'Penampil Web Browser',
-    description: 'Buka gambar di tab baru browser',
-  },
-  {
-    id: 'share',
-    name: 'Dialog Buka Dengan OS (Open With)',
-    description: 'Tampilkan dialog sistem operasi / Web Share API',
-  }
 ];
 
 interface DashboardProps {
@@ -373,16 +506,24 @@ const Dashboard: React.FC<DashboardProps> = ({
   // Quick Input State
   const [isQuickModalOpen, setIsQuickModalOpen] = useState(false);
   const [printReceiptSale, setPrintReceiptSale] = useState<Sale | null>(null);
+  const [isBluetoothModalOpen, setIsBluetoothModalOpen] = useState(false);
+  const [bluetoothTargetSale, setBluetoothTargetSale] = useState<Sale | null>(null);
   const [qName, setQName] = useState('');
   const [qPhone, setQPhone] = useState('');
   const [showNamePrompt, setShowNamePrompt] = useState(false);
   const nameInputRef = React.useRef<HTMLInputElement>(null);
+  const [isCustomerNamePopupOpen, setIsCustomerNamePopupOpen] = useState(false);
+  const [popupCustomerName, setPopupCustomerName] = useState('');
+  const [popupCustomerPhone, setPopupCustomerPhone] = useState('');
+  const [popupNameError, setPopupNameError] = useState('');
 
-  // Always Open with App (Open With) State
+  // Download JPG & Open With App State
+  const [isDownloadingJpg, setIsDownloadingJpg] = useState(false);
+  const [downloadFeedback, setDownloadFeedback] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
   const [isExportingJpg, setIsExportingJpg] = useState(false);
   const [isOpenWithModalOpen, setIsOpenWithModalOpen] = useState(false);
-  const [exportedJpgData, setExportedJpgData] = useState<{ file: File; filename: string; objectUrl: string } | null>(null);
-  const [selectedAppId, setSelectedAppId] = useState<string>('system');
+  const [exportedJpgData, setExportedJpgData] = useState<{ file: File; filename: string; dataUrl: string; blob: Blob } | null>(null);
+  const [selectedAppId, setSelectedAppId] = useState<string>('rawbt');
   const [alwaysUseApp, setAlwaysUseApp] = useState<boolean>(true);
   const [savedDefaultApp, setSavedDefaultApp] = useState<string | null>(() => localStorage.getItem('default_jpg_viewer_app'));
   
@@ -419,6 +560,8 @@ const Dashboard: React.FC<DashboardProps> = ({
 
   // Collapsible Form Section state (defaults to open/ready when modal opens)
   const [isInputSectionOpen, setIsInputSectionOpen] = useState(true);
+  const [itemAddedFeedback, setItemAddedFeedback] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
 
   // Saved custom categories with localStorage persistence
   const [savedCustomCategories, setSavedCustomCategories] = useState<string[]>(() => {
@@ -958,6 +1101,8 @@ const Dashboard: React.FC<DashboardProps> = ({
     };
 
     setQItems([...qItems, newItem]);
+    setItemAddedFeedback(true);
+    setTimeout(() => setItemAddedFeedback(false), 2000);
 
     // Reset Item Form for next input
     setQService('');
@@ -977,22 +1122,7 @@ const Dashboard: React.FC<DashboardProps> = ({
       setQItems(qItems.filter(i => i.id !== id));
   };
 
-  const handleQuickSubmit = async () => {
-    if (qItems.length === 0) {
-        alert("Belum ada item yang ditambahkan.");
-        return;
-    }
-
-    let phoneVal = qPhone.trim();
-    let nameVal = qName.trim();
-
-    // If qName only consists of digits/phone format, treat it as phone and request real name
-    const isNameDigitsOnly = /^[0-9+\-\s()]+$/.test(nameVal) && nameVal.replace(/\D/g, '').length >= 8;
-    if (isNameDigitsOnly) {
-        if (!phoneVal) phoneVal = nameVal;
-        if (nameVal === phoneVal) nameVal = '';
-    }
-
+  const executeQuickSubmit = async (nameVal: string, phoneVal: string) => {
     const cleanPhone = phoneVal.replace(/\D/g, '');
     const cleanName = nameVal.trim().toLowerCase();
 
@@ -1004,20 +1134,6 @@ const Dashboard: React.FC<DashboardProps> = ({
     // 2. If not matched by phone, check if matched by exact name
     if (!existingCust && cleanName && cleanName !== 'pelanggan umum') {
         existingCust = customers.find(c => c.name.trim().toLowerCase() === cleanName);
-    }
-
-    // Require customer name if missing or if only phone digits were entered in name field
-    if (!nameVal || nameVal === phoneVal) {
-        setShowNamePrompt(true);
-        if (phoneVal) {
-            alert(`Nomor kontak (${phoneVal}) belum terdaftar. Silakan masukkan Nama Pelanggan terlebih dahulu.`);
-        } else {
-            alert("Mohon isi Nama Pelanggan.");
-        }
-        if (nameInputRef.current) {
-            nameInputRef.current.focus();
-        }
-        return;
     }
 
     // AUTOMATIC BACKGROUND SAVE: If customer is NOT registered yet, save to Daftar Pelanggan automatically
@@ -1065,6 +1181,52 @@ const Dashboard: React.FC<DashboardProps> = ({
     }
   };
 
+  const handleQuickSubmit = async () => {
+    if (qItems.length === 0) {
+        alert("Belum ada item yang ditambahkan.");
+        return;
+    }
+
+    let phoneVal = qPhone.trim();
+    let nameVal = qName.trim();
+
+    // If qName only consists of digits/phone format, treat it as phone and request real name
+    const isNameDigitsOnly = /^[0-9+\-\s()]+$/.test(nameVal) && nameVal.replace(/\D/g, '').length >= 8;
+    if (isNameDigitsOnly) {
+        if (!phoneVal) phoneVal = nameVal;
+        if (nameVal === phoneVal) nameVal = '';
+    }
+
+    // If customer name is empty, show Customer Name pop-up before processing
+    if (!nameVal || nameVal === phoneVal) {
+        setPopupCustomerName('');
+        setPopupCustomerPhone(phoneVal);
+        setPopupNameError('');
+        setIsCustomerNamePopupOpen(true);
+        return;
+    }
+
+    await executeQuickSubmit(nameVal, phoneVal);
+  };
+
+  const handlePopupContinueSubmit = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const trimmedName = popupCustomerName.trim();
+    if (!trimmedName) {
+        setPopupNameError('Nama pelanggan wajib diisi sebelum transaksi diproses.');
+        return;
+    }
+    const trimmedPhone = popupCustomerPhone.trim();
+    const finalPhone = trimmedPhone || qPhone.trim();
+    setQName(trimmedName);
+    if (trimmedPhone) {
+        setQPhone(trimmedPhone);
+    }
+    setPopupNameError('');
+    setIsCustomerNamePopupOpen(false);
+    await executeQuickSubmit(trimmedName, finalPhone);
+  };
+
   const handleSendWhatsApp = (sale: Sale) => {
     let targetPhone = sale.customerPhone?.trim() || '';
     if (!targetPhone) {
@@ -1105,40 +1267,70 @@ const Dashboard: React.FC<DashboardProps> = ({
 
   const getAppNameById = (id: string) => {
     const found = APP_OPTIONS.find(a => a.id === id);
-    return found ? found.name : 'Penampil Foto System';
+    return found ? found.name : 'Aplikasi Cetak Nota';
+  };
+
+  const handleDownloadReceiptJpg = async () => {
+    if (!printReceiptSale || isDownloadingJpg) return;
+    setIsDownloadingJpg(true);
+    setDownloadFeedback(null);
+    try {
+      let res;
+      if (onDownloadJpg) {
+        res = await onDownloadJpg(printReceiptSale);
+      } else {
+        res = await downloadReceiptAsJpg(printReceiptSale, storeConfig || STORE_INFO, 'receipt-thermal-preview');
+      }
+
+      const successMsg = res?.message || `Nota ${res?.filename || ''} berhasil diunduh.`;
+      setDownloadFeedback({ text: successMsg, type: 'success' });
+
+      setTimeout(() => {
+        setDownloadFeedback((prev) => (prev?.type === 'success' ? null : prev));
+      }, 5000);
+    } catch (err: any) {
+      console.error("Download JPG error:", err);
+      const errMsg = err instanceof Error ? err.message : String(err);
+      setDownloadFeedback({ text: `Gagal ekspor JPG: ${errMsg}`, type: 'error' });
+      alert(`Gagal mengekspor nota ke berkas JPG:\n${errMsg}`);
+    } finally {
+      setIsDownloadingJpg(false);
+    }
   };
 
   const handleAlwaysOpenWithApp = async () => {
     if (!printReceiptSale || isExportingJpg) return;
 
-    setIsExportingJpg(true);
-    try {
-      // 1. Export JPG file first (saved to user device)
-      const exported = await exportReceiptJpgFile(printReceiptSale, storeConfig || STORE_INFO, 'receipt-thermal-preview');
+    // Check if user already configured a default application
+    const savedApp = localStorage.getItem('default_jpg_viewer_app');
+    const alwaysUse = localStorage.getItem('always_use_default_app') === 'true';
 
-      // Check if user already configured a default application
-      const savedApp = localStorage.getItem('default_jpg_viewer_app');
-      const alwaysUse = localStorage.getItem('always_use_default_app') === 'true';
-
-      if (savedApp && alwaysUse) {
-        // 4. Default app already configured -> Open directly without showing dialog
-        await executeOpenFileWithApp(exported.file, exported.objectUrl, savedApp);
-      } else {
-        // 2. Automatically display "Buka Dengan" (Open With) dialog
-        setExportedJpgData(exported);
-        setSelectedAppId(savedApp || 'system');
-        setIsOpenWithModalOpen(true);
+    if (savedApp && alwaysUse) {
+      // Default app already configured -> Open directly without showing dialog
+      setIsExportingJpg(true);
+      try {
+        await executeOpenFileWithApp(savedApp);
+      } finally {
+        setIsExportingJpg(false);
       }
-    } catch (error) {
-      // 5. If export fails or is canceled, show a clear error message and DO NOT attempt to open file
-      alert("Proses ekspor JPG gagal: " + (error instanceof Error ? error.message : "File tidak dapat dibuat."));
-    } finally {
-      setIsExportingJpg(false);
+    } else {
+      // Export file data to preview details in dialog
+      setIsExportingJpg(true);
+      try {
+        const exported = await exportReceiptJpgFile(printReceiptSale, storeConfig || STORE_INFO, 'receipt-thermal-preview');
+        setExportedJpgData(exported);
+        setSelectedAppId(savedApp || 'rawbt');
+        setIsOpenWithModalOpen(true);
+      } catch (error) {
+        alert("Proses ekspor JPG gagal: " + (error instanceof Error ? error.message : "File tidak dapat dibuat."));
+      } finally {
+        setIsExportingJpg(false);
+      }
     }
   };
 
   const handleConfirmOpenWith = async () => {
-    if (!exportedJpgData) return;
+    if (!printReceiptSale) return;
 
     if (alwaysUseApp) {
       localStorage.setItem('default_jpg_viewer_app', selectedAppId);
@@ -1147,31 +1339,36 @@ const Dashboard: React.FC<DashboardProps> = ({
     }
 
     setIsOpenWithModalOpen(false);
-    await executeOpenFileWithApp(exportedJpgData.file, exportedJpgData.objectUrl, selectedAppId);
+    await executeOpenFileWithApp(selectedAppId);
   };
 
-  const executeOpenFileWithApp = async (file: File, objectUrl: string, appId: string) => {
+  const executeOpenFileWithApp = async (appId: string) => {
+    if (!printReceiptSale) return;
     const appName = getAppNameById(appId);
-
-    // Try Web Share API first
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      try {
-        await navigator.share({
-          files: [file],
-          title: file.name,
-          text: `Struk transaksi ${file.name} dibaca via ${appName}`
-        });
-        return;
-      } catch (err) {
-        if ((err as Error)?.name === 'AbortError') return;
-        console.warn("Share API fallback:", err);
+    setIsExportingJpg(true);
+    try {
+      const res = await launchPrintApp(printReceiptSale, storeConfig || STORE_INFO, appId, 'receipt-thermal-preview');
+      if (res.success) {
+        setDownloadFeedback({ text: res.message, type: 'success' });
+      } else {
+        if (res.needInstall) {
+          const wantInstall = window.confirm(
+            `${res.message}\n\nApakah Anda ingin membuka Google Play Store untuk mengunduh aplikasi RawBT Print Service sekarang?`
+          );
+          if (wantInstall) {
+            window.open('https://play.google.com/store/apps/details?id=ru.a402d.rawbtprinter', '_blank');
+          }
+        } else {
+          setDownloadFeedback({ text: res.message, type: 'error' });
+          alert(res.message);
+        }
       }
-    }
-
-    // Fallback: Open file URL in new tab / window
-    const win = window.open(objectUrl, '_blank');
-    if (!win) {
-      alert(`File JPG berhasil disimpan (${file.name}). Silakan buka melalui ${appName}.`);
+    } catch (err: any) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setDownloadFeedback({ text: `Gagal membuka ${appName}: ${msg}`, type: 'error' });
+      alert(`Gagal membuka ${appName}: ${msg}`);
+    } finally {
+      setIsExportingJpg(false);
     }
   };
 
@@ -1179,7 +1376,7 @@ const Dashboard: React.FC<DashboardProps> = ({
     localStorage.removeItem('default_jpg_viewer_app');
     localStorage.removeItem('always_use_default_app');
     setSavedDefaultApp(null);
-    alert("Pengaturan aplikasi default untuk file JPG berhasil direset. Dialog 'Buka Dengan' akan ditampilkan kembali.");
+    alert("Pengaturan aplikasi default untuk cetak nota berhasil direset. Dialog 'Buka Dengan' akan ditampilkan kembali.");
   };
 
   const handleReset = () => {
@@ -1205,6 +1402,12 @@ const Dashboard: React.FC<DashboardProps> = ({
     setTransactionNote('');
     setIsCustomCategoryOpen(false);
     setIsInputSectionOpen(true);
+    setItemAddedFeedback(false);
+    setConfirmReset(false);
+    setIsCustomerNamePopupOpen(false);
+    setPopupCustomerName('');
+    setPopupCustomerPhone('');
+    setPopupNameError('');
   };
 
   const calculateSubtotal = () => {
@@ -1594,10 +1797,10 @@ const Dashboard: React.FC<DashboardProps> = ({
 
       {/* Quick Transaction Modal (Full screen on mobile) */}
       {isQuickModalOpen && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-gray-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-            <div className="bg-white w-full h-full sm:h-auto sm:max-h-[90vh] sm:max-w-2xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-fadeIn">
-                 {/* Modal Header */}
-                 <div className="bg-white px-4 sm:px-6 py-4 border-b border-gray-100 flex justify-between items-center shrink-0">
+        <div className="fixed inset-0 z-50 overflow-hidden bg-gray-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+            <div className="bg-white w-full max-w-full h-[100dvh] sm:h-auto sm:max-h-[92dvh] sm:max-w-4xl lg:max-w-5xl rounded-none sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-fadeIn">
+                 {/* Modal Header (Always Visible) */}
+                 <div className="bg-white px-4 sm:px-6 py-3.5 border-b border-gray-200 flex justify-between items-center shrink-0 z-20">
                      <div className="flex items-center gap-2.5">
                         <div className="p-2 bg-blue-50 text-blue-600 rounded-xl">
                             <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -1605,17 +1808,22 @@ const Dashboard: React.FC<DashboardProps> = ({
                             </svg>
                         </div>
                         <div>
-                            <h3 className="text-base sm:text-lg font-bold text-gray-900">Transaksi Cepat</h3>
-                            <p className="text-[11px] text-gray-500">Masukkan detail transaksi.</p>
+                            <div className="flex items-center gap-2">
+                                <h3 className="text-base sm:text-lg font-bold text-gray-900">Transaksi Cepat</h3>
+                                <span className="text-[10px] font-bold bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded-md">V2</span>
+                            </div>
+                            <p className="text-[11px] text-gray-500">Pilih kategori, atur detail, lalu tambahkan ke daftar transaksi.</p>
                         </div>
                      </div>
                      <button 
                        type="button" 
                        onClick={() => {
                          setIsCustomCategoryOpen(false);
+                         setConfirmReset(false);
                          setIsQuickModalOpen(false);
                        }} 
                        className="p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100 min-w-[44px] min-h-[44px] flex items-center justify-center"
+                       title="Tutup Modal"
                       >
                         <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -1623,17 +1831,17 @@ const Dashboard: React.FC<DashboardProps> = ({
                      </button>
                  </div>
 
-                 {/* Modal Body */}
-                 <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-4">
-                    {/* Opsi Terpisah: Muat Template / Paket Tersimpan (Selalu Terbuka) */}
+                 {/* Modal Body (Single Internal Scroll) */}
+                 <div className="p-4 sm:p-6 overflow-y-auto overflow-x-hidden overscroll-contain flex-1 min-h-0 min-w-0 space-y-4 pb-8">
+                    {/* Opsi Terpisah: Muat Template / Paket Tersimpan */}
                     {quickTemplates && quickTemplates.length > 0 && (
-                      <div className="relative z-30">
-                        <label className="block text-[11px] font-bold text-gray-700 dark:text-gray-200 mb-1.5 uppercase tracking-wider">
+                      <div className="relative z-40">
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1.5 uppercase tracking-wider">
                           LOAD TEMPLATE / PAKET
                         </label>
                         <div className="border border-blue-100 bg-blue-50/40 rounded-xl shadow-2xs overflow-visible">
                           {/* Header Panel */}
-                          <div className="w-full px-3.5 py-2.5 flex items-center gap-2 text-xs font-bold text-blue-700 rounded-t-xl bg-blue-50/70 border-b border-blue-100">
+                          <div className="w-full px-3.5 py-2 flex items-center gap-2 text-xs font-bold text-blue-700 rounded-t-xl bg-blue-50/70 border-b border-blue-100">
                             <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
                             </svg>
@@ -1659,26 +1867,27 @@ const Dashboard: React.FC<DashboardProps> = ({
                       </div>
                     )}
                     
-                    {/* Form Input Item — Hierarki Kategori & Subkategori (Selalu Tampil) */}
-                    <div className="bg-gray-50 rounded-xl border border-gray-200 relative z-20 shadow-2xs">
-                        {/* Header bar */}
-                        <div className="w-full px-3.5 sm:px-4 py-2.5 flex items-center justify-between bg-gray-50 rounded-t-xl border-b border-gray-200/60 select-none">
-                            <div className="flex items-center gap-2 min-w-0 pr-2">
-                                <span className="text-[11px] font-bold text-gray-700 uppercase tracking-wider shrink-0">
-                                    PILIH KATEGORI & PRODUK / LAYANAN
-                                </span>
-                                {selectedCategory && (
-                                    <span className="text-[10px] font-bold text-blue-700 bg-blue-100 px-2 py-0.5 rounded-md truncate">
-                                        {selectedCategory}
+                    {/* 3-Step Input Flow Card */}
+                    <div className="bg-white rounded-xl border border-blue-100 relative z-30 shadow-2xs divide-y divide-gray-100">
+                        {/* LANGKAH 1 — PILIH PRODUK / LAYANAN */}
+                        <div className="p-3.5 sm:p-4 space-y-3">
+                            <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                    <span className="w-5 h-5 rounded-full bg-blue-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0">1</span>
+                                    <span className="text-[11px] font-bold text-gray-800 uppercase tracking-wider leading-tight">
+                                        LANGKAH 1 — PILIH PRODUK / LAYANAN
                                     </span>
-                                )}
-                            </div>
+                                    {selectedCategory && (
+                                        <span className="hidden sm:inline-block text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-100 px-2 py-0.5 rounded-md truncate">
+                                            {selectedCategory}
+                                        </span>
+                                    )}
+                                </div>
 
-                            <div className="flex items-center gap-1.5 shrink-0">
                                 <button 
                                     type="button" 
                                     onClick={() => setIsCategoryManageOpen(true)}
-                                    className="flex items-center gap-1 text-xs font-bold text-gray-700 bg-white border border-gray-200 px-2.5 py-1 rounded-lg shadow-2xs hover:bg-gray-100 transition-all shrink-0 min-h-[32px]"
+                                    className="flex items-center gap-1 text-xs font-bold text-gray-700 bg-gray-50 border border-gray-200 px-2.5 py-1 rounded-lg shadow-2xs hover:bg-gray-100 transition-all shrink-0 min-h-[32px]"
                                     title="Kelola Kategori & Subkategori"
                                 >
                                     <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -1688,163 +1897,216 @@ const Dashboard: React.FC<DashboardProps> = ({
                                     <span>Kelola</span>
                                 </button>
                             </div>
-                        </div>
-                        
-                        {/* Always Visible Content */}
-                        <div className="p-3.5 sm:p-4 pt-3 space-y-3.5">
-                                {/* 1. Pemilihan Kategori */}
-                                <CategoryDropdown
-                                    categories={availableCategories}
-                                    selectedCategory={selectedCategory}
-                                    onSelectCategory={handleSelectCategory}
-                                    onClearCategory={handleClearCategory}
-                                    categoryCounts={categoryCounts}
-                                    categoryTimestamps={categoryTimestamps}
-                                />
 
-                                {/* 2. Pemilihan Nama Produk / Layanan */}
-                                <div>
-                                    <label className="block text-[11px] font-bold text-gray-700 mb-1 uppercase tracking-wider">
-                                        NAMA PRODUK / LAYANAN
-                                    </label>
-                                    {!selectedCategory ? (
-                                        <div>
-                                            <input 
-                                                type="text"
-                                                disabled
-                                                placeholder="Pilih kategori terlebih dahulu untuk melihat produk / layanan"
-                                                className="w-full border border-gray-200 bg-gray-100 text-gray-400 rounded-lg px-3 py-2.5 text-sm cursor-not-allowed min-h-[44px] italic"
-                                            />
-                                            <p className="text-[11px] text-amber-600 mt-1 flex items-center gap-1 font-medium">
-                                                <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                                </svg>
-                                                Pilih kategori terlebih dahulu untuk melihat produk / layanan
-                                            </p>
-                                        </div>
-                                    ) : filteredSubcategories.length === 0 ? (
-                                        <div className="space-y-2">
-                                            <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 text-xs flex items-center gap-2">
-                                                <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 shrink-0 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                                                </svg>
-                                                <span>Belum ada produk atau layanan pada kategori ini.</span>
-                                            </div>
-                                            <input 
-                                                type="text"
-                                                value={qService}
-                                                onChange={(e) => handleSubcategoryChange(e.target.value)}
-                                                placeholder="Pilih atau ketik nama produk / layanan..."
-                                                className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm text-gray-700 focus:ring-2 focus:ring-blue-500 outline-none min-h-[44px]"
-                                            />
-                                        </div>
-                                    ) : (
-                                        <div className="space-y-2">
-                                            <input 
-                                                list="subcat-options"
-                                                type="text"
-                                                value={qService}
-                                                onChange={(e) => handleSubcategoryChange(e.target.value)}
-                                                placeholder="Pilih atau ketik nama produk / layanan..."
-                                                className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm text-gray-700 focus:ring-2 focus:ring-blue-500 outline-none min-h-[44px]"
-                                            />
-                                            <datalist id="subcat-options">
-                                                {filteredSubcategories.map(p => (
-                                                    <option key={p.id} value={p.name}>
-                                                        {formatRupiah(p.price)} {p.type ? `(${p.type})` : ''}
-                                                    </option>
-                                                ))}
-                                            </datalist>
+                            {/* 1. Pemilihan Kategori */}
+                            <CategoryDropdown
+                                categories={availableCategories}
+                                selectedCategory={selectedCategory}
+                                onSelectCategory={handleSelectCategory}
+                                onClearCategory={handleClearCategory}
+                                categoryCounts={categoryCounts}
+                                categoryTimestamps={categoryTimestamps}
+                            />
 
-                                            {/* Quick Select Chips for Subcategories */}
-                                            <div className="flex flex-wrap gap-1.5 pt-0.5">
-                                                {filteredSubcategories.map(p => {
-                                                    const isSelected = qService.toLowerCase() === p.name.toLowerCase();
-                                                    return (
-                                                        <button
-                                                            key={p.id}
-                                                            type="button"
-                                                            onClick={() => handleSubcategoryChange(p.name)}
-                                                            title={p.description ? `${p.name} - ${p.description}` : p.name}
-                                                            className={`text-xs px-2.5 py-1.5 rounded-lg border transition-all text-left flex items-center gap-1.5 min-h-[34px] ${
-                                                                isSelected
-                                                                    ? 'bg-blue-600 text-white border-blue-600 shadow-xs font-bold'
-                                                                    : 'bg-white text-gray-700 border-gray-200 hover:border-blue-300 hover:bg-blue-50/50'
-                                                            }`}
-                                                        >
-                                                            <span>{p.name}</span>
-                                                            <span className={`text-[10px] ${isSelected ? 'text-blue-100' : 'text-gray-400 font-semibold'}`}>
-                                                                {formatRupiah(p.price)}
+                            {/* 2. Pemilihan Nama Produk / Layanan */}
+                            <div>
+                                <label className="block text-[11px] font-bold text-gray-700 mb-1 uppercase tracking-wider">
+                                    NAMA PRODUK / LAYANAN
+                                </label>
+                                {!selectedCategory ? (
+                                    <div>
+                                        <input 
+                                            type="text"
+                                            value=""
+                                            readOnly
+                                            disabled
+                                            placeholder="Pilih kategori terlebih dahulu untuk melihat produk / layanan"
+                                            className="w-full border border-gray-200 bg-gray-100 text-gray-400 rounded-lg px-3 py-2.5 text-sm cursor-not-allowed min-h-[44px] italic"
+                                        />
+                                        <p className="text-[11px] text-amber-600 mt-1 flex items-center gap-1 font-medium">
+                                            <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                            </svg>
+                                            Pilih kategori terlebih dahulu untuk melihat produk / layanan
+                                        </p>
+                                    </div>
+                                ) : filteredSubcategories.length === 0 ? (
+                                    <div className="space-y-2">
+                                        <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 text-xs flex items-center gap-2">
+                                            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 shrink-0 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                                            </svg>
+                                            <span>Belum ada produk atau layanan pada kategori ini.</span>
+                                        </div>
+                                        <input 
+                                            type="text"
+                                            value={qService}
+                                            onChange={(e) => handleSubcategoryChange(e.target.value)}
+                                            placeholder="Pilih atau ketik nama produk / layanan..."
+                                            className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm text-gray-700 focus:ring-2 focus:ring-blue-500 outline-none min-h-[44px]"
+                                        />
+                                    </div>
+                                ) : (
+                                    <div className="space-y-2">
+                                        <input 
+                                            list="subcat-options"
+                                            type="text"
+                                            value={qService}
+                                            onChange={(e) => handleSubcategoryChange(e.target.value)}
+                                            placeholder="Pilih atau ketik nama produk / layanan..."
+                                            className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm text-gray-700 focus:ring-2 focus:ring-blue-500 outline-none min-h-[44px]"
+                                        />
+                                        <datalist id="subcat-options">
+                                            {filteredSubcategories.map(p => (
+                                                <option key={p.id} value={p.name}>
+                                                    {formatRupiah(p.price)} {p.type ? `(${p.type})` : ''}
+                                                </option>
+                                            ))}
+                                        </datalist>
+
+                                        {/* Quick Select Chips for Subcategories */}
+                                        <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                            {filteredSubcategories.map(p => {
+                                                const isSelected = qService.toLowerCase() === p.name.toLowerCase();
+                                                return (
+                                                    <button
+                                                        key={p.id}
+                                                        type="button"
+                                                        onClick={() => handleSubcategoryChange(p.name)}
+                                                        title={p.description ? `${p.name} - ${p.description}` : p.name}
+                                                        className={`text-xs px-2.5 py-1.5 rounded-lg border transition-all text-left flex items-center gap-1.5 min-h-[34px] ${
+                                                            isSelected
+                                                                ? 'bg-blue-600 text-white border-blue-600 shadow-xs font-bold'
+                                                                : 'bg-white text-gray-700 border-gray-200 hover:border-blue-300 hover:bg-blue-50/50'
+                                                        }`}
+                                                    >
+                                                        <span>{p.name}</span>
+                                                        <span className={`text-[10px] ${isSelected ? 'text-blue-100' : 'text-gray-400 font-semibold'}`}>
+                                                            {formatRupiah(p.price)}
+                                                        </span>
+                                                        {p.type && (
+                                                            <span className={`text-[9px] px-1 py-0.2 rounded font-medium ${
+                                                                isSelected ? 'bg-blue-500/50 text-white' : 'bg-gray-100 text-gray-500'
+                                                            }`}>
+                                                                {p.type}
                                                             </span>
-                                                            {p.type && (
-                                                                <span className={`text-[9px] px-1 py-0.2 rounded font-medium ${
-                                                                    isSelected ? 'bg-blue-500/50 text-white' : 'bg-gray-100 text-gray-500'
-                                                                }`}>
-                                                                    {p.type}
-                                                                </span>
-                                                            )}
-                                                        </button>
-                                                    );
-                                                })}
-                                            </div>
+                                                        )}
+                                                    </button>
+                                                );
+                                            })}
                                         </div>
-                                    )}
-                                </div>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
 
-                                {/* Grid: Harga, Jml, Org, Diskon */}
-                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-end">
-                                    <div>
-                                        <label className="block text-[10px] font-bold text-gray-700 mb-1 uppercase tracking-wider">Harga (Rp)</label>
-                                        <input 
-                                            type="number" 
-                                            value={qPrice}
-                                            onChange={(e) => setQPrice(e.target.value)}
-                                            placeholder="0" 
-                                            className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none font-bold text-gray-800 min-h-[44px]" 
-                                        />
-                                    </div>
-                                    <div>
-                                         <label className="block text-[10px] font-bold text-gray-700 mb-1 uppercase tracking-wider">Jml (Set)</label>
-                                         <input 
-                                            type="number" 
-                                            value={qQty}
-                                            min="1"
-                                            onChange={(e) => setQQty(e.target.value)}
-                                            className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none min-h-[44px]" 
-                                        />
-                                    </div>
-                                    <div>
-                                         <label className="block text-[10px] font-bold text-gray-700 mb-1 uppercase tracking-wider">Org (Jml)</label>
-                                         <input 
-                                            type="number" 
-                                            value={qPeople}
-                                            min="1"
-                                            onChange={(e) => setQPeople(e.target.value)}
-                                            className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none min-h-[44px]" 
-                                            title="Jumlah Orang"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className="block text-[10px] font-bold text-gray-700 mb-1 uppercase tracking-wider">Diskon</label>
-                                        <input 
-                                            type="number" 
-                                            value={qDiscount}
-                                            onChange={(e) => setQDiscount(e.target.value)}
-                                            placeholder="0" 
-                                            className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none min-h-[44px]" 
-                                        />
-                                    </div>
+                        {/* LANGKAH 2 — ATUR DETAIL TRANSAKSI */}
+                        <div className="p-3.5 sm:p-4 bg-gray-50/50 space-y-3">
+                            <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                    <span className="w-5 h-5 rounded-full bg-blue-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0">2</span>
+                                    <span className="text-[11px] font-bold text-gray-800 uppercase tracking-wider">
+                                        LANGKAH 2 — ATUR DETAIL TRANSAKSI
+                                    </span>
                                 </div>
-                                <div className="pt-1">
-                                    <button 
-                                        type="button"
-                                        onClick={handleAddItem}
-                                        className="w-full py-3 bg-blue-100 text-blue-700 font-bold rounded-xl text-xs sm:text-sm hover:bg-blue-200 transition-colors min-h-[44px]"
+                                {(qService || qPrice) && (
+                                    <span className="text-[11px] font-bold text-blue-700 bg-blue-50 border border-blue-100 px-2 py-0.5 rounded-md">
+                                        Est. {formatRupiah(Math.max(0, ((parseInt(qPrice) || 0) * (parseInt(qQty) || 1) * (parseInt(qPeople) || 1)) - (parseInt(qDiscount) || 0)))}
+                                    </span>
+                                )}
+                            </div>
+
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-end">
+                                <div>
+                                    <label
+                                        className="block text-[10px] font-bold text-gray-700 mb-1 uppercase tracking-wider"
+                                        title="Harga satuan per set/orang dalam Rupiah"
                                     >
-                                        + Tambah Item ke Daftar
-                                    </button>
+                                        Harga (Rp)
+                                    </label>
+                                    <input 
+                                        type="number" 
+                                        value={qPrice}
+                                        onChange={(e) => setQPrice(e.target.value)}
+                                        placeholder="0" 
+                                        title="Harga satuan dalam Rupiah"
+                                        className="w-full border border-gray-300 bg-white rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none font-bold text-gray-800 min-h-[44px]" 
+                                    />
+                                </div>
+                                <div>
+                                    <label
+                                        className="block text-[10px] font-bold text-gray-700 mb-1 uppercase tracking-wider"
+                                        title="Jumlah set atau unit paket"
+                                    >
+                                        Jumlah (Set)
+                                    </label>
+                                    <input 
+                                        type="number" 
+                                        value={qQty}
+                                        min="1"
+                                        onChange={(e) => setQQty(e.target.value)}
+                                        title="Jumlah set/unit item"
+                                        className="w-full border border-gray-300 bg-white rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none font-semibold text-gray-800 min-h-[44px]" 
+                                    />
+                                </div>
+                                <div>
+                                    <label
+                                        className="block text-[10px] font-bold text-gray-700 mb-1 uppercase tracking-wider"
+                                        title="Jumlah orang pada item ini (mengalikan harga × set)"
+                                    >
+                                        Orang (Jumlah)
+                                    </label>
+                                    <input 
+                                        type="number" 
+                                        value={qPeople}
+                                        min="1"
+                                        onChange={(e) => setQPeople(e.target.value)}
+                                        title="Jumlah orang untuk item ini"
+                                        className="w-full border border-gray-300 bg-white rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none font-semibold text-gray-800 min-h-[44px]" 
+                                    />
+                                </div>
+                                <div>
+                                    <label
+                                        className="block text-[10px] font-bold text-gray-700 mb-1 uppercase tracking-wider"
+                                        title="Potongan diskon item dalam Rupiah (opsional)"
+                                    >
+                                        Diskon (Rp)
+                                    </label>
+                                    <input 
+                                        type="number" 
+                                        value={qDiscount}
+                                        onChange={(e) => setQDiscount(e.target.value)}
+                                        placeholder="0" 
+                                        title="Potongan harga item dalam Rupiah"
+                                        className="w-full border border-gray-300 bg-white rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none font-semibold text-gray-800 min-h-[44px]" 
+                                    />
                                 </div>
                             </div>
+                        </div>
+
+                        {/* LANGKAH 3 — TAMBAHKAN ITEM */}
+                        <div className="p-3.5 sm:p-4 rounded-b-xl space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                    <span className="w-5 h-5 rounded-full bg-blue-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0">3</span>
+                                    <span className="text-[11px] font-bold text-gray-800 uppercase tracking-wider">
+                                        LANGKAH 3 — TAMBAHKAN ITEM
+                                    </span>
+                                </div>
+                                {itemAddedFeedback && (
+                                    <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md animate-fadeIn">
+                                        ✓ Ditambahkan ke daftar
+                                    </span>
+                                )}
+                            </div>
+                            <button 
+                                type="button"
+                                onClick={handleAddItem}
+                                className="w-full py-3 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 active:scale-[0.99] text-white font-bold rounded-xl text-xs sm:text-sm transition-all min-h-[44px] shadow-sm shadow-blue-200 flex items-center justify-center gap-1.5"
+                            >
+                                <span>+ Tambahkan ke Daftar Transaksi</span>
+                            </button>
+                        </div>
                     </div>
                     
                     {/* Fitur: Custom Kategori Sementara -> Langsung Masuk Daftar Item Transaksi */}
@@ -1923,22 +2185,24 @@ const Dashboard: React.FC<DashboardProps> = ({
                         </div>
 
                         {qItems.length === 0 ? (
-                            <div className="text-center py-6 text-xs text-gray-400 border border-dashed border-gray-300 rounded-xl bg-gray-50">
-                                Belum ada item ditambahkan.
+                            <div className="text-center py-6 px-4 border border-dashed border-gray-300 rounded-xl bg-gray-50 space-y-1">
+                                <p className="text-xs font-bold text-gray-600">Belum ada item transaksi.</p>
+                                <p className="text-[11px] text-gray-400">Pilih kategori dan produk terlebih dahulu, kemudian tambahkan ke daftar transaksi.</p>
                             </div>
                         ) : (
                             <div className="border border-gray-200 rounded-xl overflow-hidden bg-white shadow-2xs">
-                                {/* Desktop Table View */}
-                                <div className="hidden sm:block overflow-x-auto">
-                                    <table className="w-full text-xs sm:text-sm">
+                                {/* Desktop & Tablet Table View with safe horizontal scroll */}
+                                <div className="hidden sm:block overflow-x-auto pb-1">
+                                    <table className="w-full min-w-[760px] text-xs sm:text-sm border-collapse">
                                         <thead className="bg-gray-50 text-[10px] text-gray-500 uppercase border-b border-gray-200">
                                             <tr>
-                                                <th className="px-3 py-2.5 text-left font-bold">Kategori / Layanan</th>
-                                                <th className="px-2 py-2.5 text-center font-bold w-20">Jml</th>
-                                                <th className="px-2 py-2.5 text-center font-bold w-20">Org</th>
-                                                <th className="px-3 py-2.5 text-right font-bold w-36">Harga</th>
-                                                <th className="px-3 py-2.5 text-right font-bold w-32">Total</th>
-                                                <th className="px-2 py-2.5 text-center font-bold w-20">Aksi</th>
+                                                <th className="px-3 py-3 text-left font-bold min-w-[180px]">Produk / Layanan</th>
+                                                <th className="px-2.5 py-3 text-right font-bold min-w-[110px]">Harga</th>
+                                                <th className="px-2 py-3 text-center font-bold min-w-[68px]">Set</th>
+                                                <th className="px-2 py-3 text-center font-bold min-w-[68px]">Org</th>
+                                                <th className="px-2.5 py-3 text-right font-bold min-w-[95px]">Diskon</th>
+                                                <th className="px-3 py-3 text-right font-bold min-w-[110px]">Subtotal</th>
+                                                <th className="px-2.5 py-3 text-center font-bold min-w-[140px]">Aksi</th>
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-gray-100">
@@ -1951,35 +2215,30 @@ const Dashboard: React.FC<DashboardProps> = ({
                                                 />
                                             ))}
                                         </tbody>
-                                        <tfoot className="bg-gray-50 border-t-2 border-gray-200">
-                                            <tr>
-                                                <td colSpan={4} className="px-3 py-2 text-right text-gray-600 text-[10px] uppercase font-bold tracking-wider">Subtotal:</td>
-                                                <td className="px-3 py-2 text-right text-gray-800 font-semibold">{formatRupiah(calculateSubtotal())}</td>
-                                                <td></td>
-                                            </tr>
-                                            <tr>
-                                                <td colSpan={4} className="px-3 py-2 text-right text-gray-600 text-[10px] uppercase font-bold tracking-wider align-middle">
-                                                    Kali Orang (Grup):
-                                                </td>
-                                                <td className="px-3 py-2 text-right">
-                                                     <input 
-                                                        type="number" 
-                                                        min="1"
-                                                        value={trxPeopleCount}
-                                                        onChange={(e) => setTrxPeopleCount(e.target.value)}
-                                                        className="w-16 border border-blue-300 rounded-lg px-2 py-1 text-right text-xs font-bold text-blue-700 focus:ring-2 focus:ring-blue-500 outline-none"
-                                                        title="Jumlah orang dalam grup"
-                                                    />
-                                                </td>
-                                                <td></td>
-                                            </tr>
-                                            <tr className="bg-blue-50">
-                                                <td colSpan={4} className="px-3 py-2.5 text-right text-blue-800 text-xs font-bold uppercase tracking-wider">Grand Total:</td>
-                                                <td className="px-3 py-2.5 text-right text-blue-700 text-base font-bold">{formatRupiah(calculateGrandTotal())}</td>
-                                                <td></td>
-                                            </tr>
-                                        </tfoot>
                                     </table>
+                                </div>
+
+                                {/* Desktop & Tablet Summary Block (Outside horizontal scroll so always aligned & visible) */}
+                                <div className="hidden sm:block bg-gray-50 border-t-2 border-gray-200 px-4 py-3 space-y-2">
+                                    <div className="flex justify-between items-center text-xs">
+                                        <span className="text-gray-600 uppercase font-bold tracking-wider">Subtotal</span>
+                                        <span className="text-gray-900 font-bold tabular-nums">{formatRupiah(calculateSubtotal())}</span>
+                                    </div>
+                                    <div className="flex justify-between items-center text-xs">
+                                        <span className="text-gray-600 uppercase font-bold tracking-wider">Kali Orang (Grup)</span>
+                                        <input 
+                                            type="number" 
+                                            min="1"
+                                            value={trxPeopleCount}
+                                            onChange={(e) => setTrxPeopleCount(e.target.value)}
+                                            className="w-20 border border-blue-300 bg-white rounded-lg px-2.5 py-1 text-right text-xs font-bold text-blue-700 focus:ring-2 focus:ring-blue-500 outline-none min-h-[34px]"
+                                            title="Jumlah orang dalam grup"
+                                        />
+                                    </div>
+                                    <div className="flex justify-between items-center bg-blue-50 border border-blue-100 px-3 py-2.5 rounded-xl">
+                                        <span className="text-blue-900 text-xs font-bold uppercase tracking-wider">Grand Total</span>
+                                        <span className="text-blue-700 text-base font-bold tabular-nums">{formatRupiah(calculateGrandTotal())}</span>
+                                    </div>
                                 </div>
 
                                 {/* Mobile Card View */}
@@ -2058,7 +2317,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                                         <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
                                         </svg>
-                                        DETAIL PELANGGAN
+                                        DETAIL PELANGGAN (OPSIONAL)
                                     </label>
                                     {isNewContactNum && (
                                         <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-2.5 py-1 rounded-full flex items-center gap-1 shadow-xs border border-amber-200">
@@ -2143,13 +2402,45 @@ const Dashboard: React.FC<DashboardProps> = ({
                     })()}
                  </div>
 
-                 {/* Modal Footer */}
-                 <div className="bg-gray-50 px-4 sm:px-6 py-4 border-t border-gray-100 shrink-0 flex flex-col sm:flex-row gap-3">
+                 {/* Modal Footer (Sticky / Fixed with Solid Background) */}
+                 <div className="bg-white px-4 sm:px-6 py-3.5 border-t border-gray-200 shrink-0 sticky bottom-0 z-30 shadow-[0_-4px_12px_rgba(0,0,0,0.04)] flex flex-col gap-2.5">
+                    {confirmReset && (
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 animate-fadeIn">
+                            <span className="text-xs font-bold text-red-800">
+                                Yakin ingin mereset semua data &amp; daftar item transaksi ini?
+                            </span>
+                            <div className="flex gap-2 shrink-0">
+                                <button
+                                    type="button"
+                                    onClick={() => setConfirmReset(false)}
+                                    className="px-3 py-1.5 bg-white border border-gray-300 text-gray-700 rounded-lg text-xs font-bold hover:bg-gray-100 min-h-[36px]"
+                                >
+                                    Batal
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleReset}
+                                    className="px-3.5 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-bold min-h-[36px]"
+                                >
+                                    Ya, Reset
+                                </button>
+                            </div>
+                        </div>
+                    )}
+
+                    <div className="flex flex-col sm:flex-row gap-2.5 sm:items-center">
                     {!showSaveTemplate && !isEditingTemplate && (
                         <div className="flex flex-wrap gap-2 w-full sm:w-auto items-center">
                             <button 
                                 type="button"
-                                onClick={handleReset}
+                                onClick={() => {
+                                    const hasData = qItems.length > 0 || Boolean(qName.trim()) || Boolean(qPhone.trim()) || Boolean(transactionNote.trim()) || Boolean(qService.trim()) || Boolean(qPrice.trim()) || Boolean(selectedCategory);
+                                    if (hasData) {
+                                        setConfirmReset(true);
+                                    } else {
+                                        handleReset();
+                                    }
+                                }}
                                 className="py-2.5 px-4 border border-gray-300 bg-white hover:bg-gray-100 active:bg-gray-200 rounded-xl text-xs font-bold text-gray-700 transition-colors min-h-[44px] shadow-2xs"
                             >
                                 Reset
@@ -2181,7 +2472,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                                     <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
                                     </svg>
-                                    <span>+ Buat Template Baru</span>
+                                    <span>Buat Template Baru</span>
                                 </button>
                             )}
                         </div>
@@ -2274,19 +2565,121 @@ const Dashboard: React.FC<DashboardProps> = ({
                     )}
 
                     {!showSaveTemplate && !isEditingTemplate && (
-                        <div className="flex-1 flex gap-3 justify-end items-center">
+                        <div className="flex-1 flex gap-3 justify-between sm:justify-end items-center">
+                            {qItems.length > 0 && (
+                                <div className="text-left sm:text-right">
+                                    <span className="block text-[10px] font-bold text-gray-500 uppercase">Total</span>
+                                    <span className="text-sm font-bold text-blue-700">{formatRupiah(calculateGrandTotal())}</span>
+                                </div>
+                            )}
                             <button 
                                 type="button"
                                 onClick={handleQuickSubmit}
                                 disabled={isProcessing || qItems.length === 0}
-                                className={`w-full sm:w-auto px-6 py-3 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white rounded-xl text-xs font-bold transition-all shadow-lg shadow-blue-200 min-h-[44px] ${isProcessing || qItems.length === 0 ? 'opacity-70 cursor-not-allowed shadow-none' : ''}`}
+                                className={`flex-1 sm:flex-none px-6 py-3 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white rounded-xl text-xs sm:text-sm font-bold transition-all shadow-lg shadow-blue-200 min-h-[44px] ${isProcessing || qItems.length === 0 ? 'opacity-70 cursor-not-allowed shadow-none' : ''}`}
                             >
                                 {isProcessing ? 'Menyimpan...' : 'Proses Transaksi'}
                             </button>
                         </div>
                     )}
+                    </div>
                 </div>
             </div>
+        </div>
+      )}
+
+      {/* Pop-up Input Nama Pelanggan Sebelum Proses Transaksi */}
+      {isQuickModalOpen && isCustomerNamePopupOpen && (
+        <div className="fixed inset-0 z-[60] bg-gray-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-gray-100 overflow-hidden animate-fadeIn">
+            <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between bg-white">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 bg-blue-50 text-blue-600 rounded-xl">
+                  <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                  </svg>
+                </div>
+                <div>
+                  <h4 className="text-sm sm:text-base font-bold text-gray-900">Masukkan Nama Pelanggan</h4>
+                  <p className="text-[11px] text-gray-500">Nama pelanggan wajib diisi sebelum transaksi diproses.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsCustomerNamePopupOpen(false);
+                  setPopupNameError('');
+                }}
+                className="p-1.5 text-gray-400 hover:text-gray-600 rounded-lg hover:bg-gray-100 min-w-[36px] min-h-[36px] flex items-center justify-center"
+                title="Tutup"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <form onSubmit={handlePopupContinueSubmit} className="p-5 space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1.5">
+                  Nama Pelanggan <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={popupCustomerName}
+                  onChange={(e) => {
+                    setPopupCustomerName(e.target.value);
+                    if (popupNameError && e.target.value.trim()) {
+                      setPopupNameError('');
+                    }
+                  }}
+                  placeholder="Masukkan nama pelanggan..."
+                  autoFocus
+                  className={`w-full border rounded-xl px-3.5 py-2.5 text-sm outline-none transition-all min-h-[44px] ${
+                    popupNameError
+                      ? 'border-red-500 ring-2 ring-red-100 bg-red-50/20'
+                      : 'border-gray-300 focus:ring-2 focus:ring-blue-500 bg-white'
+                  }`}
+                />
+                {popupNameError && (
+                  <p className="text-xs text-red-600 font-semibold mt-1.5">{popupNameError}</p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1.5">
+                  Nomor Kontak / HP <span className="text-gray-400 font-normal">(opsional)</span>
+                </label>
+                <input
+                  type="text"
+                  value={popupCustomerPhone}
+                  onChange={(e) => setPopupCustomerPhone(e.target.value)}
+                  placeholder="Contoh: 081234567890"
+                  className="w-full border border-gray-300 rounded-xl px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white min-h-[44px]"
+                />
+              </div>
+
+              <div className="flex flex-col-reverse sm:flex-row gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsCustomerNamePopupOpen(false);
+                    setPopupNameError('');
+                  }}
+                  className="w-full sm:w-auto px-4 py-2.5 border border-gray-300 bg-white hover:bg-gray-100 text-gray-700 rounded-xl text-xs sm:text-sm font-bold transition-colors min-h-[44px]"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isProcessing}
+                  className="w-full sm:flex-1 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white rounded-xl text-xs sm:text-sm font-bold transition-all shadow-md shadow-blue-200 min-h-[44px] disabled:opacity-60"
+                >
+                  {isProcessing ? 'Menyimpan...' : 'Lanjutkan Proses Transaksi'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 
@@ -2335,54 +2728,82 @@ const Dashboard: React.FC<DashboardProps> = ({
                       </div>
                   </div>
 
-                 {/* Action Buttons */}
-                 <div className="bg-white p-4 border-t border-gray-100 space-y-2 shrink-0">
-                     <div className="grid grid-cols-2 gap-2">
-                         <button 
-                            type="button" 
-                            onClick={() => {
-                                if (onPrintReceipt) {
-                                    onPrintReceipt(printReceiptSale);
-                                } else {
-                                    printReceipt(printReceiptSale, storeConfig || STORE_INFO);
-                                }
-                            }} 
-                            className="flex-1 inline-flex justify-center items-center gap-1.5 px-3 py-2.5 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white rounded-xl text-xs font-bold transition-all shadow-sm active:scale-95 min-h-[42px] cursor-pointer select-none"
-                         >
-                            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
-                            </svg>
-                            Cetak Nota
-                         </button>
+                  {/* Feedback Banner */}
+                  {downloadFeedback && (
+                      <div className={`mx-4 mt-2 p-2.5 rounded-xl text-xs font-semibold flex items-center justify-between ${
+                          downloadFeedback.type === 'success' 
+                              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' 
+                              : 'bg-red-50 text-red-800 border border-red-200'
+                      }`}>
+                          <span className="flex items-center gap-1.5">
+                              <span>{downloadFeedback.type === 'success' ? '✓' : '✕'}</span>
+                              <span>{downloadFeedback.text}</span>
+                          </span>
+                          <button 
+                              type="button" 
+                              onClick={() => setDownloadFeedback(null)}
+                              className="text-gray-400 hover:text-gray-700 ml-2 font-bold px-1.5"
+                          >
+                              ✕
+                          </button>
+                      </div>
+                  )}
 
-                         <button 
-                            type="button" 
-                            onClick={() => {
-                                if (onDownloadJpg) {
-                                    onDownloadJpg(printReceiptSale);
-                                } else {
-                                    downloadReceiptAsJpg(printReceiptSale, storeConfig || STORE_INFO, 'receipt-thermal-preview');
-                                }
-                            }} 
-                            className="flex-1 inline-flex justify-center items-center gap-1.5 px-3 py-2.5 bg-gray-100 hover:bg-gray-200 active:bg-gray-300 text-gray-800 border border-gray-300 rounded-xl text-xs font-bold transition-all active:scale-95 min-h-[42px] cursor-pointer select-none"
-                         >
-                            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                            </svg>
-                            Download JPG
-                         </button>
-                     </div>
+                  {/* Action Buttons */}
+                  <div className="bg-white p-4 border-t border-gray-100 space-y-2 shrink-0">
+                      <div className="grid grid-cols-2 gap-2">
+                          <button 
+                             type="button" 
+                             onClick={() => {
+                                 if (onPrintReceipt) {
+                                     onPrintReceipt(printReceiptSale);
+                                 } else {
+                                     printReceipt(printReceiptSale, storeConfig || STORE_INFO);
+                                 }
+                             }} 
+                             className="flex-1 inline-flex justify-center items-center gap-1.5 px-3 py-2.5 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white rounded-xl text-xs font-bold transition-all shadow-sm active:scale-95 min-h-[42px] cursor-pointer select-none"
+                          >
+                             <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+                             </svg>
+                             Cetak Nota
+                          </button>
 
-                     <button 
-                        type="button" 
-                        onClick={() => handleSendWhatsApp(printReceiptSale)} 
-                        className="w-full inline-flex justify-center items-center gap-1.5 px-3 py-2.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-xl text-xs font-bold transition-all shadow-xs active:scale-95 min-h-[42px] cursor-pointer select-none"
-                     >
-                        <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="currentColor" viewBox="0 0 24 24">
-                            <path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981z"/>
-                        </svg>
-                        Kirim Struk via WhatsApp {printReceiptSale.customerPhone ? `(${printReceiptSale.customerPhone})` : ''}
-                     </button>
+                          <button 
+                             type="button" 
+                             disabled={isDownloadingJpg}
+                             onClick={handleDownloadReceiptJpg}
+                             className="flex-1 inline-flex justify-center items-center gap-1.5 px-3 py-2.5 bg-gray-100 hover:bg-gray-200 active:bg-gray-300 disabled:bg-gray-200 disabled:cursor-not-allowed text-gray-800 border border-gray-300 rounded-xl text-xs font-bold transition-all active:scale-95 min-h-[42px] cursor-pointer select-none"
+                          >
+                             {isDownloadingJpg ? (
+                                 <>
+                                     <svg className="animate-spin h-4 w-4 text-gray-700" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                                         <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                                         <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                                     </svg>
+                                     Memproses JPG...
+                                 </>
+                             ) : (
+                                 <>
+                                     <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                                     </svg>
+                                     Download JPG
+                                 </>
+                             )}
+                          </button>
+                      </div>
+
+                      <button 
+                         type="button" 
+                         onClick={() => handleSendWhatsApp(printReceiptSale)} 
+                         className="w-full inline-flex justify-center items-center gap-1.5 px-3 py-2.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-xl text-xs font-bold transition-all shadow-xs active:scale-95 min-h-[42px] cursor-pointer select-none"
+                      >
+                         <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="currentColor" viewBox="0 0 24 24">
+                             <path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981z"/>
+                         </svg>
+                         Kirim Struk via WhatsApp {printReceiptSale.customerPhone ? `(${printReceiptSale.customerPhone})` : ''}
+                      </button>
 
                      {/* Tombol Selalu Buka dengan Aplikasi */}
                      <div className="pt-1">
@@ -2449,8 +2870,8 @@ const Dashboard: React.FC<DashboardProps> = ({
                             </svg>
                         </div>
                         <div>
-                            <h3 className="text-base font-bold leading-tight">Buka Dengan (Open With)</h3>
-                            <p className="text-xs text-slate-300">File berhasil disimpan: <span className="font-mono text-white">{exportedJpgData.filename}</span></p>
+                            <h3 className="text-base font-bold leading-tight">Buka dengan Aplikasi Pencetak Nota</h3>
+                            <p className="text-xs text-slate-300">Berkas nota: <span className="font-mono text-white">{exportedJpgData.filename}</span></p>
                         </div>
                     </div>
                     <button 
@@ -2467,7 +2888,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                 {/* Content */}
                 <div className="p-5 space-y-4 max-h-[60vh] overflow-y-auto">
                     <p className="text-xs text-gray-600 font-medium">
-                        Pilih aplikasi sistem operasi untuk membuka file JPG struk yang baru saja diekspor:
+                        Pilih aplikasi pencetakan nota atau tujuan pembukaan berkas JPG transaksi ini:
                     </p>
 
                     {/* Apps List */}
@@ -2506,7 +2927,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                               onChange={(e) => setAlwaysUseApp(e.target.checked)} 
                               className="rounded text-indigo-600 focus:ring-indigo-500 h-4 w-4"
                             />
-                            Selalu gunakan aplikasi ini untuk membuka file JPG
+                            Selalu gunakan aplikasi ini saat menekan tombol Buka dengan Aplikasi
                         </label>
                     </div>
                 </div>
@@ -2525,7 +2946,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                       onClick={handleConfirmOpenWith} 
                       className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm active:scale-95"
                     >
-                        Buka File
+                        Buka di Aplikasi
                     </button>
                 </div>
             </div>
@@ -2549,6 +2970,20 @@ const Dashboard: React.FC<DashboardProps> = ({
           onSelectCategory={(cat) => handleSelectCategory(cat)}
           quickTemplates={quickTemplates}
           activeTransactionCategories={Array.from(new Set([...qItems.map(i => i.category || ''), selectedCategory].filter(Boolean)))}
+        />
+      )}
+
+      {/* Modal Cetak Bluetooth & Panduan */}
+      {isBluetoothModalOpen && bluetoothTargetSale && (
+        <BluetoothPrintModal
+          sale={bluetoothTargetSale}
+          storeConfig={storeConfig || STORE_INFO}
+          isOpen={isBluetoothModalOpen}
+          onClose={() => {
+            setIsBluetoothModalOpen(false);
+            setBluetoothTargetSale(null);
+          }}
+          elementId="receipt-thermal-preview"
         />
       )}
     </div>
